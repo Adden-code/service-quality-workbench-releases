@@ -36,3 +36,11 @@ test('EC batch rejects reference laundering into model fields before any network
   }
   assert.equal(calls,0);
 });
+
+// A reasoning model must not exhaust the former 4096-token row budget before JSON.
+test('EC row request budget defaults to 16384 and honors explicit frozen overrides',async()=>{
+ const row=sessions[0];let payload;
+ const client=createArkClient({fetchImpl:async(url,opts)=>{payload=JSON.parse(opts.body);return response({results:valid().records[0].results});}});
+ await client.inspectEcommerceRow({config,session:row,basis});assert.equal(payload.max_tokens,16384);
+ await client.inspectEcommerceRow({config:{...config,maxTokens:32768,timeoutMs:290000},session:row,basis});assert.equal(payload.max_tokens,32768);
+});

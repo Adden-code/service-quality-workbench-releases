@@ -47,7 +47,7 @@ test('model front-end request timeout leaves room above configured provider time
  assert.equal(typeof settings.modelRequestTimeLimit,'function');
  assert.equal(settings.modelRequestTimeLimit({timeoutMs:290000}),300000);
  assert.equal(settings.modelRequestTimeLimit({timeoutMs:120000}),130000);
- assert.equal(settings.modelRequestTimeLimit({}),130000);
+ assert.equal(settings.modelRequestTimeLimit({}),250000);
 });
 
 test('save action forwards every selected option and test action blocks any unsaved change',async()=>{

@@ -1,5 +1,6 @@
-export const DEFAULT_MODEL_BASE_URL='https://ark.cn-beijing.volces.com/api/plan/v3';
-export const DEFAULT_MODEL_ID='glm-5.3-flash';
+import {factoryModelDefaults} from './factory-model.mjs';
+export const DEFAULT_MODEL_BASE_URL=factoryModelDefaults.baseUrl;
+export const DEFAULT_MODEL_ID=factoryModelDefaults.model;
 
 function baseUrl(value){
  const raw=String(value??'').trim();
@@ -31,11 +32,11 @@ export function modelFormChanges(values){
 export function modelFormIsDirty(values,config={}){
  const changes=modelFormChanges(values);
  if(changes.apiKey)return true;
- const saved={...Object.fromEntries(['deploymentRevision','reasoningConfigVersion'].filter(k=>config[k]).map(k=>[k,config[k]])),baseUrl:baseUrl(config.baseUrl||DEFAULT_MODEL_BASE_URL),model:config.model||DEFAULT_MODEL_ID,authMode:config.authMode||'bearer',timeoutMs:config.timeoutMs??120000,reasoningEffort:config.reasoningEffort??null,maxTokens:config.maxTokens??null};
+ const saved={...Object.fromEntries(['deploymentRevision','reasoningConfigVersion'].filter(k=>config[k]).map(k=>[k,config[k]])),baseUrl:baseUrl(config.baseUrl||DEFAULT_MODEL_BASE_URL),model:config.model||DEFAULT_MODEL_ID,authMode:config.authMode||'bearer',timeoutMs:config.timeoutMs??240000,reasoningEffort:config.reasoningEffort??null,maxTokens:config.maxTokens??null};
  return [...new Set([...Object.keys(saved),...Object.keys(changes)])].filter(k=>k!=='apiKey').some(key=>(changes[key]??'')!==(saved[key]??''));
 }
 export function modelRequestTimeLimit(config={}){
- const timeout=Number.isInteger(config.timeoutMs)&&config.timeoutMs>=1000&&config.timeoutMs<=290000?config.timeoutMs:120000;
+ const timeout=Number.isInteger(config.timeoutMs)&&config.timeoutMs>=1000&&config.timeoutMs<=290000?config.timeoutMs:240000;
  return timeout+10000;
 }
 export async function submitModelSettings(action,values,config,workspace){

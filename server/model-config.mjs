@@ -1,3 +1,4 @@
+import {readModelBootstrap} from './model-bootstrap.mjs';
 import {mkdir,readFile,open,rename,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -75,19 +76,19 @@ async function atomicSave(filename,value) {
 
 /** Legacy ARK_API_KEY and ARK_MODEL_ID override saved values independently at
  * the legacy endpoint only. Environment values never persist automatically. */
-export async function createModelConfig({dataDir,protectSecret=protectWindowsSecret,unprotectSecret=unprotectWindowsSecret,env=process.env}={}) {
+export async function createModelConfig({dataDir,protectSecret=protectWindowsSecret,unprotectSecret=unprotectWindowsSecret,env=process.env,initialDefaults,bootstrapFile}={}) {
   if(typeof dataDir!=='string'||!dataDir)invalid('模型配置缺少本地存储目录。');
   const envKey=env.ARK_API_KEY||null,envModel=env.ARK_MODEL_ID||null;
   if(envKey!==null&&!validKey(envKey))invalid('ARK_API_KEY 环境变量格式无效。');
   if(envModel!==null&&!validModel(envModel))invalid('ARK_MODEL_ID 环境变量格式无效。');
   const filename=path.join(dataDir,'.secrets','ark-model.json');
-  let saved={schemaVersion:2,...modelConfigSnapshot(),apiKeyCiphertext:null,connectionTest:null},savedKey=null,queue=Promise.resolve();
-  const environmentBinding=randomUUID(),pendingTests=new Map();let testGeneration=0;
+  let saved={schemaVersion:2,...modelConfigSnapshot(envKey||envModel?{}:initialDefaults),apiKeyCiphertext:null,connectionTest:null},savedKey=null,queue=Promise.resolve();
+  const environmentBinding=randomUUID(),pendingTests=new Map();let testGeneration=0,existing=false,automaticConnectionStatus=null,automaticTestToken=null;
   try{
-    const raw=await readFile(filename,'utf8');if(Buffer.byteLength(raw)>65536)throw storageError();
+    const raw=await readFile(filename,'utf8');existing=true;if(Buffer.byteLength(raw)>65536)throw storageError();
     const parsed=JSON.parse(raw);
     if(!parsed||![1,2].includes(parsed.schemaVersion)||!validModel(parsed.model)||(parsed.apiKeyCiphertext!==null&&(typeof parsed.apiKeyCiphertext!=='string'||!parsed.apiKeyCiphertext||parsed.apiKeyCiphertext.length>60000)))throw storageError();
-    try{saved={schemaVersion:2,...modelConfigSnapshot(parsed.schemaVersion===1?{model:parsed.model}:parsed),apiKeyCiphertext:parsed.apiKeyCiphertext,connectionTest:parsed.connectionTest??null};}catch{throw storageError();}
+    try{saved={schemaVersion:2,...modelConfigSnapshot(parsed.schemaVersion===1?{model:parsed.model}:parsed),apiKeyCiphertext:parsed.apiKeyCiphertext,connectionTest:parsed.connectionTest??null,...(parsed.factoryProvisioning?.id==='huawei-qwen-factory-20261130-v1'?{factoryProvisioning:{id:parsed.factoryProvisioning.id}}:{})};}catch{throw storageError();}
     if(saved.connectionTest!==null&&(!saved.connectionTest||typeof saved.connectionTest!=='object'||!/^[a-f0-9]{64}$/.test(saved.connectionTest.binding)||!Number.isFinite(Date.parse(saved.connectionTest.testedAt))))throw storageError();
     // An environment key also supports running a copied configuration on a host
     // that cannot decrypt the original Windows user's DPAPI ciphertext.
@@ -96,6 +97,15 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
       if(!validKey(savedKey))throw cryptoError();
     }
   }catch(error){if(error?.code!=='ENOENT')throw error instanceof ModelConfigError?error:storageError();}
+  if(!existing&&initialDefaults&&!envKey&&!envModel){
+    const bootstrap=await readModelBootstrap(bootstrapFile);
+    if(bootstrap){
+      let encrypted;try{encrypted=await protectSecret(bootstrap.apiKey);}catch{throw cryptoError();}
+      if(typeof encrypted!=='string'||!encrypted||encrypted===bootstrap.apiKey||encrypted.length>60000)throw cryptoError();
+      saved={...saved,...modelConfigSnapshot(bootstrap.model),apiKeyCiphertext:encrypted,factoryProvisioning:{id:bootstrap.id}};savedKey=bootstrap.apiKey;
+    }
+    await atomicSave(filename,saved);
+  }
   // Legacy environment credentials are bound to their original provider, never
   // reused for a newly configured endpoint. This is a single-endpoint store.
   const activeKey=()=>saved.baseUrl===ARK_BASE_URL&&envKey?envKey:savedKey;
@@ -103,16 +113,23 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
   // Bound to encrypted credential identity, never to a digest of the plaintext key.
   // Environment credentials require a new test after process restart.
   const binding=()=>createHash('sha256').update(JSON.stringify([effectiveOptions(),saved.authMode==='none'?null:saved.baseUrl===ARK_BASE_URL&&envKey?environmentBinding:saved.apiKeyCiphertext])).digest('hex');
-  const publicConfig=()=>{const configured=saved.authMode==='none'||Boolean(activeKey()),connectionTested=configured&&saved.connectionTest?.binding===binding();return {provider:PROVIDER,...effectiveOptions(),configured,keyConfigured:Boolean(activeKey()),connectionTested,connectionTestedAt:connectionTested?saved.connectionTest.testedAt:null};};
+  const publicConfig=()=>{const configured=saved.authMode==='none'||Boolean(activeKey()),connectionTested=configured&&saved.connectionTest?.binding===binding();return {provider:PROVIDER,...effectiveOptions(),configured,keyConfigured:Boolean(activeKey()),connectionTested,connectionTestedAt:connectionTested?saved.connectionTest.testedAt:null,...(automaticConnectionStatus?{automaticConnectionStatus}:{})};};
   const privateConfig=()=>({...publicConfig(),apiKey:saved.authMode==='none'?null:activeKey()||null});
+  const needsFactoryConnectionTest=()=>Boolean(saved.factoryProvisioning&&publicConfig().configured&&!publicConfig().connectionTested);
   const serial=operation=>{const result=queue.then(operation);queue=result.catch(()=>{});return result;};
   return {
     publicConfig,
+    needsFactoryConnectionTest,
+    setAutomaticConnectionStatus:(status,token)=>{if(token&&token===automaticTestToken)automaticConnectionStatus=status;},
     getPrivate:privateConfig,
-    beginConnectionTest(){return serial(async()=>{
+    beginConnectionTest({automatic=false}={}){return serial(async()=>{
+      // Recheck inside the same serialized operation as settings updates. A
+      // queued factory test must never start against newly saved user settings.
+      if(automatic&&!needsFactoryConnectionTest())return null;
       if(!publicConfig().configured)throw new ModelConfigError('CONNECTION_REQUIRED','请先保存完整模型设置，再测试连接。',409);
       const next={...saved,connectionTest:null};await atomicSave(filename,next);saved=next;
       const token=randomUUID();pendingTests.set(token,{binding:binding(),generation:++testGeneration});
+      automaticTestToken=automatic?token:null;automaticConnectionStatus=automatic?'testing':null;
       return {token,config:privateConfig()};
     });},
     finishConnectionTest(token,success){return serial(async()=>{
@@ -137,7 +154,7 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
           if(typeof encrypted!=='string'||!encrypted||encrypted.length>60000||encrypted===changes.apiKey)throw cryptoError();
           next.apiKeyCiphertext=encrypted;nextKey=changes.apiKey;
         }
-        if(JSON.stringify(modelConfigSnapshot(next))!==JSON.stringify(modelConfigSnapshot(saved))||next.apiKeyCiphertext!==saved.apiKeyCiphertext){next.connectionTest=null;testGeneration++;pendingTests.clear();}
+        if(JSON.stringify(modelConfigSnapshot(next))!==JSON.stringify(modelConfigSnapshot(saved))||next.apiKeyCiphertext!==saved.apiKeyCiphertext){next.connectionTest=null;delete next.factoryProvisioning;automaticConnectionStatus=null;automaticTestToken=null;testGeneration++;pendingTests.clear();}
         try{await atomicSave(filename,next);}catch(error){throw error instanceof ModelConfigError?error:storageError();}
         saved=next;savedKey=nextKey;return publicConfig();
       });
