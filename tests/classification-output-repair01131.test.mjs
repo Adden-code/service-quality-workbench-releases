@@ -39,7 +39,7 @@ test('01131 supports only complete known enum values wrapped in bounded paired s
 });
 
 test('01131 never invents erased keys, reorders fields into meaning, translates aliases or strips prose',()=>{
- for(const key of ['>',':','','stat','STATUS','Status','状态','sta.tus','prefix.status','status.extra',' status ','[status]','.....status.....']){
+ for(const key of ['>',':','','stat','STATUS','Status','状态','sta.tus','prefix.status','status.extra',' status ','.....status.....']){
   const b=body();delete b.status;b[key]='completed';invalid(()=>parse(b));
  }
  for(const b of [{':':'status',value:body().value,confidence:.95,reason:body().reason,evidence:body().evidence},{validation:{status:'completed'},valid:true},{...body(),metadata:{}},{...body(),'.polarity.':'negative'},{...decorated(),value:body().value}])invalid(()=>parse(b));

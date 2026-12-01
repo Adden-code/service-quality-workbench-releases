@@ -3,7 +3,9 @@ import {parseModelJson} from '../public/model-output-values.mjs';
 // This boundary is deliberately limited to classification output. Never repair
 // source text, free-form values, unidentified keys or a malformed JSON grammar.
 const MAX_SOURCE_LENGTH=1_000_000,MAX_DEPTH=24,MAX_TOKENS=20_000;
-const KEY_DECORATION=/^[.\"'`\u2018\u2019\u201c\u201d]{0,4}([A-Za-z][A-Za-z0-9]*)[.\"'`\u2018\u2019\u201c\u201d]{0,4}$/;
+// Gateway decorations may be any punctuation or symbol, not just quotes/dots.
+// Never strip letters, digits, whitespace or controls, or guess an erased name.
+const KEY_DECORATION=/^[\p{P}\p{S}]{0,4}([A-Za-z][A-Za-z0-9]*)[\p{P}\p{S}]{0,4}$/u;
 const unsafeKeys=new Set(['__proto__','prototype','constructor']);
 const enumShells=[['.','.'],['"','"'],["'","'"],['`','`'],['\u201c','\u201d'],['\u2018','\u2019']];
 const reject=(reasonCode,path='$')=>{const diagnostic={layer:'scene-classification-wire',path,reasonCode};throw Object.assign(new Error('辅助分类JSON结构无效，须重新输出完整分类对象。'),{code:'INVALID_OUTPUT',diagnostic,traceOutput:{diagnostic}});};
