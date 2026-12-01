@@ -1,5 +1,6 @@
+import {productVersion} from './version.mjs';
 export function startupRecoveryGuide(language='zh'){
- return language==='en'?`Installation and startup recovery (0.11.29)
+ return language==='en'?`Installation and startup recovery (${productVersion})
 
 Setup verifies every installed program file against the package SHA-256 list before offering to open the workbench. A failed check shows Installation incomplete and lists the affected files; silent setup returns exit code 12. Details are saved as installation-verification.txt in the installation folder.
 
@@ -9,7 +10,7 @@ If Java still exits immediately after repair, use View logs and send portable-st
 
 ---
 
-`:`安装与启动自愈（0.11.29）
+`:`安装与启动自愈（${productVersion}）
 
 安装完成前按包内清单逐文件核验SHA-256；校验不通过会明确显示“安装不完整”与问题文件，不会提供启动勾选。静默安装校验失败返回12。安装目录中的 installation-verification.txt 留存校验结果。
 

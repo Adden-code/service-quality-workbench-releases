@@ -1,3 +1,6 @@
+import {factoryModelDefaults} from './public/factory-model.mjs';
+import {testFactoryModelConnection} from './server/model-bootstrap.mjs';
+import {autoActivateNativePilotMaterials} from './server/native-pilot-materials.mjs';
 import {workspaceLanguage,assertNativeStageReady,languageError} from './public/workspace-language.mjs';
 import {nativeDisplayProjection} from './server/native-delivery.mjs';
 import {bilingualHashes,reviewBilingualMaterial} from './server/native-language-materials.mjs';
@@ -73,14 +76,17 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         nativePilotBundle=null;
         try{nativePilotBundle=JSON.parse(await fs.readFile(path.join(project,'resources/native-pilot-materials.json'),'utf8'));}
         catch(error){if(error.code!=='ENOENT')throw error;}
+        await autoActivateNativePilotMaterials(store,nativePilotBundle);
       }
       if(nativeLanguageStage<2&&workspaceLanguage(store.transportSnapshot().state)?.mode==='native-v1'&&store.transportSnapshot().state.tasks.length)languageError('NATIVE_LANGUAGE_STAGE_PENDING','This stage 1 build cannot execute native tasks from a later-stage workspace. Restore its pre-upgrade backup or use the matching later build.');
       if(nativeLanguageStage>=2)for(const task of store.transportSnapshot().state?.tasks||[])if(task.executionSnapshot?.languageExecution)await store.readNativeMaterial(task);
-      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
+      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData,initialDefaults:factoryModelDefaults,bootstrapFile:path.join(project,'resources/model-bootstrap.internal.json')});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
     }
     catch(error){error.path??=openingPath;await closeServices();throw error;}
   }
   try{await openServices();startupMaintenancePending=false;}catch(error){await recovery.close();throw await auditStartupRefusal(resolvedData,error);}
+  function startFactoryTest(){if(!config.needsFactoryConnectionTest?.())return;const controller=new AbortController();connectionTests.add(controller);void testFactoryModelConnection(config,client,{signal:controller.signal}).catch(()=>{}).finally(()=>connectionTests.delete(controller));}
+  startFactoryTest();
   const backupError=(message,status,code)=>Object.assign(new WorkspaceError(message,status),{code});
   const busy=()=>connectionTests.size>0||[ai,reportJobs,translationJobs,rawStructureJobs].some(service=>service.isBusy());
   async function assertTaskNotVoided(taskId){if(!taskId)return;const task=(await store.read()).state?.tasks.find(t=>t.id===taskId);if(task?.lifecycle?.voidedAt)throw new WorkspaceError('作废任务只读，不能继续生成、翻译或重跑。',409);}
@@ -129,7 +135,8 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(pathname==='/api/workspace-language/material/review'){await json(res,200,{material:reviewBilingualMaterial(input.material,input.review)});return;}
         const method={'/api/workspace-language/select':'selectLanguage','/api/workspace-language/material/publish':'publishLanguageMaterial','/api/workspace-language/material/freeze':'freezeLanguageMaterial'}[pathname];
         if(!method)throw new WorkspaceError('Resource unavailable',404);
-        await json(res,200,{...await store[method](input),token,nativeLanguageStage,...(nativeLanguageStage>=4?{nativeLanguageReadiness:await store.nativeReadiness()}:{})});return;
+        const updated=await store[method](input);const languageView=method==='selectLanguage'&&nativeLanguageStage>=4?await autoActivateNativePilotMaterials(store,nativePilotBundle):updated;
+        await json(res,200,{...languageView,token,nativeLanguageStage,...(nativeLanguageStage>=4?{nativeLanguageReadiness:await store.nativeReadiness()}:{})});return;
       }
       // Stage 1 deliberately has no native execution. A stale tab or direct API
       // cannot bypass the acceptance boundary. Legacy workspaces keep working.

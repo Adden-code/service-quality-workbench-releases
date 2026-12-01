@@ -13,6 +13,7 @@ payloadFiles.push('server/workspace-usage.mjs','server/workspace-archive.mjs','s
 payloadFiles.push('server/workspace-transport.mjs','server/bounded-job-scheduler.mjs','server/startup-builtin-upgrade.mjs','server/delivery-progress.mjs','server/desktop-activity.mjs');
 payloadFiles.push('server/startup-maintenance.mjs');
 payloadFiles.push('server/native-language-materials.mjs','server/workspace-language-service.mjs','server/native-language-execution.mjs');
+payloadFiles.push('server/native-pilot-materials.mjs','server/model-bootstrap.mjs');
 payloadFiles.push('server/native-delivery.mjs','server/native-report-language.mjs');
 payloadFiles.push('server/native-ecommerce-execution.mjs');
 payloadFiles.push('server/builtin-scene-upgrade.mjs','server/scene-configuration-service.mjs','server/scene-package-preparation.mjs','server/scene-capabilities.mjs','server/scene-seed.mjs','server/scene-capability-schema.mjs','server/unicode-source-quote.mjs','server/diagnostics.mjs');

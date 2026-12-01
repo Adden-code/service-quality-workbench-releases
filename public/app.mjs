@@ -339,7 +339,7 @@ function renderDialog(force=true){
   const workflowScroll=dialog.type==='workflow'?[...root.querySelectorAll('.workflow-body,.workflow-json')].map(el=>({className:el.className,top:el.scrollTop,left:el.scrollLeft})):[];
   const workflowFocus=['workflow','scenario-edit'].includes(dialog.type)?focusIdentity(document.activeElement):null;
   const scenarioScroll=dialog.type==='scenario-edit'?root.querySelector('.modal-body')?.scrollTop||0:0;
-  root.innerHTML=(dialog.type==='shortcuts-help'?uiHtml`<div class="modal-backdrop" data-backdrop="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><header class="modal-head"><h2 id="dialog-title">审核快捷键</h2><button class="icon-btn" data-act="close-modal" aria-label="关闭弹窗">${icon('close',18)}</button></header><div class="modal-body"><p>J / K：下一条 / 上一条；E：编辑首个可处理项；Ctrl+Enter：按当前流程确认。</p><p class="hint">输入、弹窗、保存或未保存修改期间，快捷键不生效。普通 Enter 不会触发确认。</p></div><footer class="modal-footer"><button class="btn" data-act="workspace-usage">工作区用量</button><button class="btn primary" data-act="close-modal">关闭</button></footer></section></div>`:'')||(dialog.type==='native-pilot'?nativePilotMaintenanceDialog(state,workspace.snapshot?.nativePilotStatus,workspace.snapshot?.nativeLanguageReadiness,dialog):'')||diagnosticManager.dialog(dialog)||workspaceBackupManager.dialog(dialog)||pendingResolutionManager.dialog(dialog)||qualityInsightsManager.dialog(dialog)||workspaceUsageDialog(dialog)||triageDiagnosticsDialog(dialog,state)||taskLifecycleDialog(dialog,state)||rawWorkbenchManager.dialog(dialog)||ecommerceConversionManager.dialog(dialog)||importDraftManager.dialog(dialog)||importFlowExtraDialog(dialog)||cleaningManager.dialog(dialog)||(dialog.type==='workflow'?workflowManager.render():'')||sceneConfigurationManager.dialog(dialog)||scenarioManager.dialog(dialog)||ruleSetManager.dialog(dialog)||ecommerceManager.dialog(dialog)||importManager.dialog(dialog)||ruleCalibrationManager.dialog(dialog)||catalogManager.dialog(dialog)||dialogView(dialog,state,ui);
+  root.innerHTML=(dialog.type==='shortcuts-help'?uiHtml`<div class="modal-backdrop" data-backdrop="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><header class="modal-head"><h2 id="dialog-title">审核快捷键</h2><button class="icon-btn" data-act="close-modal" aria-label="关闭弹窗">${icon('close',18)}</button></header><div class="modal-body"><p>J / K：下一条 / 上一条；E：编辑首个可处理项；Ctrl+Enter：按当前流程确认。</p><p class="hint">输入、弹窗、保存或未保存修改期间，快捷键不生效。普通 Enter 不会触发确认。</p></div><footer class="modal-footer"><button class="btn" data-act="workspace-usage">工作区用量</button><button class="btn primary" data-act="close-modal">关闭</button></footer></section></div>`:'')||(dialog.type==='native-pilot'?nativePilotMaintenanceDialog(state,workspace.snapshot?.nativePilotStatus,workspace.snapshot?.nativeLanguageReadiness):'')||diagnosticManager.dialog(dialog)||workspaceBackupManager.dialog(dialog)||pendingResolutionManager.dialog(dialog)||qualityInsightsManager.dialog(dialog)||workspaceUsageDialog(dialog)||triageDiagnosticsDialog(dialog,state)||taskLifecycleDialog(dialog,state)||rawWorkbenchManager.dialog(dialog)||ecommerceConversionManager.dialog(dialog)||importDraftManager.dialog(dialog)||importFlowExtraDialog(dialog)||cleaningManager.dialog(dialog)||(dialog.type==='workflow'?workflowManager.render():'')||sceneConfigurationManager.dialog(dialog)||scenarioManager.dialog(dialog)||ruleSetManager.dialog(dialog)||ecommerceManager.dialog(dialog)||importManager.dialog(dialog)||ruleCalibrationManager.dialog(dialog)||catalogManager.dialog(dialog)||dialogView(dialog,state,ui);
   refreshImportDraftNotice();applyNativeTaskControls(root);
   for(const key of modalDisclosures){const node=root.querySelector(`details[data-dialog-disclosure="${CSS.escape(key)}"]`);if(node)node.open=true;}
   for(const key of workflowDisclosures){const node=root.querySelector(`details[data-workflow-snapshot="${CSS.escape(key)}"]`);if(node)node.open=true;}
@@ -605,11 +605,7 @@ document.addEventListener('click',async event=>{
     if(action==='native-material-retry'){const task=state.tasks.find(t=>t.id===button.dataset.task);if(task)await nativeMaterials.ensure(task,{retry:true});return;}
     if(action==='native-language-retry'){const session=state.sessions.find(s=>s.id===button.dataset.session),task=state.tasks.find(t=>t.id===session?.taskId);if(!session||!nativeReviewLanguage(task))return;await rawReviewTimer.flush();lockSaving(true);try{await businessExportApi(`/api/tasks/${encodeURIComponent(task.id)}/ai/retry-native-language`,{method:'POST',body:{sessionId:session.id}});adoptWorkspace(await workspace.refresh());}finally{lockSaving(false);}render();toast(getLocale()==='en'?'Native-language retry saved. Review the original and retry audit.':'冻结语种重试已保存，请核对结果与重试留痕。');return;}
     if(action==='reason-translation-retry'){const session=button.dataset.session?state.sessions.find(s=>s.id===button.dataset.session):current();if(session)reasonTranslations.ensure(session,{retry:true,task:state.tasks.find(task=>task.id===session.taskId)});return;}
-    if(action==='native-pilot-open'){openDialog({type:'native-pilot',actor:'',reason:'',acknowledgeUnreviewed:false,bundleHash:workspace.snapshot?.nativePilotStatus?.bundleHash,error:''});return;}
-    if(action==='native-pilot-activate'){
-      const owner=dialog;owner.actor=document.getElementById('native-pilot-actor').value;owner.reason=document.getElementById('native-pilot-reason').value;owner.acknowledgeUnreviewed=document.getElementById('native-pilot-acknowledge').checked;
-      lockSaving(true);owner.saving=true;try{adoptWorkspace(await workspace.activatePilotMaterials({actor:owner.actor,reason:owner.reason,acknowledgeUnreviewed:owner.acknowledgeUnreviewed,bundleHash:owner.bundleHash}));owner.error='';}finally{owner.saving=false;lockSaving(false);renderDialog();}render();return;
-    }
+    if(action==='native-pilot-open'){openDialog({type:'native-pilot'});return;}
     if(action==='language-pick'){languageChoice=button.dataset.language;render();return;}
     if(action==='language-confirm'){languageSaving=true;render();try{adoptWorkspace(await workspace.chooseLanguage(languageChoice));enforceWorkspaceLocale(state);}finally{languageSaving=false;render();}return;}
     if(action==='ui-locale'){if(workspaceLanguage(state)?.mode==='native-v1'){enforceWorkspaceLocale(state);render();return;}setLocale(button.dataset.locale);document.title=uiT('会话质检工作台');redrawLocalized();return;}
@@ -784,12 +780,6 @@ function updateSearch(event){
   if(!key)return;const id=event.target.id,position=event.target.selectionStart;ui[key]=event.target.value;render();const input=document.getElementById(id);input?.focus();input?.setSelectionRange(position,position);
 }
 document.addEventListener('input',event=>{const rule=event.target.dataset?.inlineReason;if(rule&&current()){const edits=(ui.ecInlineDrafts??={})[ui.selectedId]??={};edits[rule]={...edits[rule],reason:event.target.value};}});
-document.addEventListener('input',event=>{
-  if(dialog?.type!=='native-pilot')return;
-  const keys={'native-pilot-actor':'actor','native-pilot-reason':'reason','native-pilot-acknowledge':'acknowledgeUnreviewed'},key=keys[event.target.id];if(!key)return;
-  dialog[key]=key==='acknowledgeUnreviewed'?event.target.checked:event.target.value;
-  const button=document.querySelector('[data-act="native-pilot-activate"]');if(button)button.disabled=!(dialog.actor?.trim()&&dialog.reason?.trim()&&dialog.acknowledgeUnreviewed&&!dialog.saving);
-});
 document.addEventListener('input',updateSearch);
 for(const eventName of ['input','change'])document.addEventListener(eventName,event=>{const keys={'ec-review-type':'evaluationType','ec-review-voc':'vocKind','ec-review-reason':'reason'},key=keys[event.target.id];if(!key||!current())return;const prior=(ui.ecClassificationDrafts??={})[ui.selectedId]??={...(current().review.classification||current().sceneCapabilities?.outputs?.ecommerceClassification?.value||{}),reason:current().review.classification?.reason||''};prior[key]=event.target.value;});
 document.addEventListener('input',event=>updateTaskDraftInput(dialog,event.target));
@@ -898,7 +888,13 @@ if(navigation.some(n=>n[0]===location.hash.slice(1)))ui.page=location.hash.slice
 setLocale(getLocale());document.title=uiT('会话质检工作台');
 window.addEventListener('pagehide',()=>{adminDraftTranslations.stop();contentTranslations.stop();reasonTranslations.stop();nativeMaterials.stop();});
 setMode('manual');
-try{ui.modelConfig=await workspace.readModelConfig();}catch{ui.modelConfig={configured:false,keyConfigured:false,model:'glm-5.3-flash'};}
+try{ui.modelConfig=await workspace.readModelConfig();}catch{ui.modelConfig={configured:false,keyConfigured:false,model:'Qwen-V36-27B'};}
+let factoryModelPoll;
+function pollFactoryModel(){
+ if(ui.modelConfig?.automaticConnectionStatus!=='testing')return;
+ factoryModelPoll=setTimeout(async()=>{try{ui.modelConfig=await workspace.readModelConfig();if(['passed','failed','cancelled'].includes(ui.modelConfig.automaticConnectionStatus)){render();toast(getLocale()==='en'?(ui.modelConfig.connectionTested?'Preset model connection verified.':'Preset connection could not be verified. Open Model settings to retry on the corporate network.'):(ui.modelConfig.connectionTested?'预置模型连接已通过。':'预置连接未能验证，请接入内网后在模型设置重试。'),!ui.modelConfig.connectionTested);}}catch{}pollFactoryModel();},2000);
+}
+pollFactoryModel();window.addEventListener('pagehide',()=>clearTimeout(factoryModelPoll));
 render();
 scheduleWorkspacePoll();
 

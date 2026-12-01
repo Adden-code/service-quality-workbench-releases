@@ -1,3 +1,4 @@
+import {productVersion} from './version.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -34,7 +35,7 @@ export async function validateNativeReleasePayload(root,{expectedSeeds=LEGACY_RE
  let pilot=null;try{pilot=JSON.parse(await fs.readFile(path.join(root,'resources/native-pilot-materials.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
  if(requirePilot&&!pilot)throw new Error('The complete native pilot bundle is required.');
  if(pilot)validateNativePilotBundle(pilot);
- return {stage:4,reviewGate:pilot?'explicit-workspace-activation-required':'required',nativeBusinessMaterialCount:pilot?.materials.length||0,...(pilot?{pilotId:pilot.id,pilotVersion:pilot.version,pilotHash:languageHash(pilot),materialStatus:'pilot-unreviewed',authorizationId:pilot.authorization.authorizationId,automaticInjection:false}:{}),legacySeedCompatibility,authorizedHotfixCompatibility,legacySeeds,npBilingualReview:'pending',reportPromptV12Review:'pending',ecEnglishArbitration:'pending'};
+ return {stage:4,reviewGate:pilot?'project-authorized-automatic-pilot':'required',nativeBusinessMaterialCount:pilot?.materials.length||0,...(pilot?{pilotId:pilot.id,pilotVersion:pilot.version,pilotHash:languageHash(pilot),materialStatus:'pilot-unreviewed',authorizationId:pilot.authorization.authorizationId,automaticInjection:true,activationActor:'system-pilot-auto'}:{}),legacySeedCompatibility,authorizedHotfixCompatibility,legacySeeds,npBilingualReview:'pending',reportPromptV12Review:'pending',ecEnglishArbitration:'pending'};
 }
 
 export function validateNativePilotBundle(bundle){
@@ -46,21 +47,21 @@ export function validateNativePilotBundle(bundle){
 }
 
 export function nativePilotReleaseGuide(language='zh'){
- return language==='en'?`0.11.28 — native English frontline pilot
+ return language==='en'?`${productVersion} — native English frontline pilot
 
-The complete 52-item bilingual pilot bundle is rebuilt from the exact 0.11.27 source criteria, including EC-TIME V3.3 and the EC-TARGET V3.6 v2 rollback. Both New Product Consultation and Ecommerce Review Replies can run natively in English after explicit activation. Business review and EC arbitration are still pending; the user authorized frontline trial on 26 November 2026 without waiting for them. This is trial permission, not formal business approval of the translations.
+The complete 52-item bilingual pilot bundle is rebuilt from the exact 0.11.27 source criteria, including EC-TIME V3.3 and the EC-TARGET V3.6 v2 rollback. Both New Product Consultation and Ecommerce Review Replies can run natively in English after automatic activation. Business review and EC arbitration are still pending; the user authorized frontline trial on 26 November 2026 without waiting for them. This is trial permission, not formal business approval of the translations.
 
-No pilot material is injected or activated automatically. In a fresh workspace, choose English, open Pilot material maintenance, enter the maintainer name and reason, acknowledge the unreviewed status, then activate. The confirmation is tied to this workspace and exact bundle hash. Both scenes should then show Ready. A new bundle requires its own confirmation; older confirmation does not authorize newly changed materials. Existing frozen tasks and reports retain their original materials.
+Under the project-wide authorization dated 30 November 2026, a new native workspace automatically installs and activates the matching bundled trial materials after language selection. Startup activates later matching bundles too, without another form. The status and full audit remain visible in Pilot material maintenance. Source mismatches still block new tasks with an upgrade instruction. Existing frozen tasks and reports retain their original materials. Trial materials are active; business review pending — verify findings against the source.
 
 AI findings, reasons and report analysis use the locked language directly. Original review/reply text is preserved and its delivery translation columns are generated automatically. English native tasks cannot reuse Chinese B6 calibration: initially all findings require human confirmation until each rule meets the existing minimum of 30 independent validation pairs and 80% agreement in the English scope.
 
 WebView2 profiles remain outside the business data directory. Any old desktop-profile directory is preserved and omitted from backups. The 0.11.27 Chinese criteria are unchanged. Keep a complete workspace backup outside the program directory before upgrading.
 
-`:`0.11.28 英文原生一线试用说明
+`:`${productVersion} 英文原生一线试用说明
 
-完整52项双语试点材料已按0.11.27当前源重新生成，含EC-TIME V3.3、回退v2口径的EC-TARGET V3.6。新品产品咨询、电商评论回复两个场景均可在显式激活后英文原生运行。业务逐条核对和EC仲裁仍待完成；用户于2026年11月26日明确授权不再等待，先让一线试用并反馈。这是试用授权，不代表正式业务复核通过。
+完整52项双语试点材料已按0.11.27当前源重新生成，含EC-TIME V3.3、回退v2口径的EC-TARGET V3.6。新品产品咨询、电商评论回复两个场景均可在自动激活后英文原生运行。业务逐条核对和EC仲裁仍待完成；用户于2026年11月26日明确授权不再等待，先让一线试用并反馈。这是试用授权，不代表正式业务复核通过。
 
-试点材料默认不注入、不激活。全新工作区选择English后，打开“试用材料维护”，填写维护人与原因，确认未完成业务逐条复核后激活；确认绑定本工作区和完整材料包哈希。激活后两场景均应显示就绪。新版材料需要单独确认，旧包授权不自动授权变更后的材料。已有任务与报告继续使用原冻结材料。
+依据2026年11月30日项目组统一先行试用授权，原生工作区选择语言后自动安装并激活与当前源匹配的内置试点材料；后续新版匹配包也在启动时自动启用，不再填写激活表单。试用材料维护页只读展示状态与审计。源材料不匹配仍阻断并指引升级。已有任务与报告继续使用原冻结材料。试用材料已启用，业务复核待完成，请结合原文核对结论。
 
 AI判定、理由及报告分析直接使用锁定语言生成；评论/回复原文保持，交付物原文译文列仍自动生成。英文原生任务不能复用中文B6标定，初期全部人工确认；英文范围每规则至少30对独立验证样本、一致率80%后逐步开启免审。
 
