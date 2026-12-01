@@ -51,12 +51,15 @@ function item(rule,result,source,reason){
   const verdict=normalized(result?.verdict??result);
   return{id:rule.id,ruleId:rule.id,label:rule.label,verdict:verdict??'待判定',reason:String(reason??result?.reason??''),source:verdict?source:'none'};
 }
-function recordSnapshot(state,task,session,basis){
+function recordSnapshot(state,task,session,basis,targetLang){
   const ec=session.ecommerce,raw=clone(ec.raw),hasReply=Boolean(raw[9].trim()),hasReplyTime=Boolean(raw[13].trim());
   const replyStatus=!hasReply&&!hasReplyTime?'unreplied':hasReply&&!hasReplyTime?'missing-time':!hasReply&&hasReplyTime?'conflict':'replied';
   const hasAI=session.aiExecution?.status==='completed'&&Array.isArray(session.aiResults)&&session.aiResults.length===5&&EC_RULE_IDS.every(id=>session.aiResults.some(result=>result.ruleId===id))&&hasCompletedAI(session);
   const ai=BUSINESS_RULES.map(rule=>item(rule,hasAI?session.aiResults.find(result=>result.ruleId===rule.id):null,'ai'));
-  const historical=BUSINESS_RULES.map((rule,index)=>item(rule,raw[15+index],'historical',raw[21].trim()?`原表历史人工问题说明（未逐项拆分）：${raw[21]}`:'原表历史人工结论未附具体问题说明。'));
+  // This empty-description notice is program text, not a human judgment. Use
+  // the frozen task language at creation; source descriptions stay verbatim.
+  const english=(task.executionSnapshot?.languageExecution?.contentLanguage||targetLang)==='en';
+  const historical=BUSINESS_RULES.map((rule,index)=>item(rule,raw[15+index],'historical',raw[21].trim()?`原表历史人工问题说明（未逐项拆分）：${raw[21]}`:english?'The historical human judgment in the source table has no specific issue description.':'原表历史人工结论未附具体问题说明。'));
   const qualityConfirmed=session.review?.status==='已确认'&&session.review.disposition!=='unreplied';
   const confirmed=BUSINESS_RULES.map(rule=>item(rule,qualityConfirmed&&Object.hasOwn(session.review.drafts??{},rule.id)?session.review.drafts[rule.id]:null,'confirmed'));
   const savedTime=hasAI?session.aiResults.find(result=>result.ruleId==='EC-TIME')?.timeFacts:null;
@@ -103,7 +106,7 @@ export function createBusinessDeliverySnapshot(state,{taskId,conclusionMode='com
     if(seenRows.has(r.row)||seenIds.has(session.id)||typeof session.id!=='string'||!session.id)throw new Error('业务记录标识与原表物理行号须唯一，不能重复。');seenRows.add(r.row);seenIds.add(session.id);
   }
   if(task.source?.sha256&&task.source.sha256!==first.fileSha256)throw new Error('业务任务原文件摘要与行来源不一致。');
-  const basis=getTaskBasis(state,task),records=sessions.map(session=>recordSnapshot(state,task,session,basis)).sort((a,b)=>a.sourceRow-b.sourceRow);
+  const basis=getTaskBasis(state,task),records=sessions.map(session=>recordSnapshot(state,task,session,basis,targetLang)).sort((a,b)=>a.sourceRow-b.sourceRow);
   for(const record of records){
     record.final=BUSINESS_RULES.map((_,index)=>clone(conclusionMode==='ai'?record.ai[index]:record.routing?record.confirmed[index].source!=='none'?record.confirmed[index]:record.routing.aiFinal||record.routing.exemptRuleIds?.includes(record.ai[index].id)?{...record.ai[index],source:'ai_final'}:pendingHumanResult(record.ai[index],record.routing):record.confirmed[index].source!=='none'?record.confirmed[index]:record.historical[index].source!=='none'?record.historical[index]:record.ai[index]));
     record.finalOverall=overall(record.final,!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied');

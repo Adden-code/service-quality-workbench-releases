@@ -73,7 +73,7 @@ export function nativeReportMessages(prepared,context,{retryFeedback}={}){
  for(const policy of wireInput.taxonomy||[])policy.category='taxonomy';
  const validationFeedback=nativeReportRetryFeedback(retryFeedback,prepared.kind);
  const content=[clause(context,'report.context'),clause(context,`report.${prepared.kind}`),...(context.attempt>1||validationFeedback?[clause(context,'report.retry')]:[])].join('\n');
- return{...prepared,input,nativeContext:context,promptVersion:context.execution.promptBundleRef.hash,messages:[{role:'system',content},{role:'user',content:JSON.stringify({kind:prepared.kind,input:wireInput,contract:NATIVE_REPORT_CONTRACT,contentLanguage:context.language,...(validationFeedback?{validationFeedback}:{})})}]};
+ return{...prepared,input,nativeContext:context,promptVersion:context.execution.promptBundleRef.hash,messages:[{role:'system',content},{role:'user',content:JSON.stringify({kind:prepared.kind,input:wireInput,contract:NATIVE_REPORT_CONTRACT,contentLanguage:context.language,targetLang:context.language,...(validationFeedback?{validationFeedback}:{})})}]};
 }
 function enumValue(value,map,path){if(!own(map,value))fail(path,'invalid_machine_enum');return map[value];}
 function adaptWire(value,prepared){

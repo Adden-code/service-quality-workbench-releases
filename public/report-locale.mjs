@@ -22,6 +22,12 @@ const fixed=new Map(Object.entries({
  '好评正向':'Positive review, positive sentiment','好评负向':'Positive review, negative sentiment','中评':'Neutral review','差评':'Negative review','未归类':'Unclassified',
  '原表列':'Original source column','任务默认':'Task default','未提供':'Not provided','客户':'Customer','用户':'Customer','客服':'Agent','坐席':'Agent',
  '正向':'Positive','中性':'Neutral','负向':'Negative','是':'Yes','否':'No','未分类':'Unclassified','未配置分类体系':'Taxonomy not configured',
+ '售前':'Pre-sales','售中':'In-sales','售后':'After-sales',
+ '产品质量':'Product quality','兼容性与功能':'Compatibility and features','赠品与配件缺失':'Missing gifts and accessories','售后/退换货':'After-sales and returns','物流配送':'Delivery','客服响应':'Customer service','价格':'Price','其他':'Other',
+ '强烈负面情绪':'Strong negative sentiment',
+ '原表历史人工结论未附具体问题说明。':'The historical human judgment in the source table has no specific issue description.',
+ '评论内容为空，无法归类具体问题。':'The comment is empty; no specific issue can be classified.',
+ '明确负面态度，纳入负面VOC；不归具体问题类型。':'The comment expresses clear negative sentiment and is included in negative VOC without assigning a specific issue category.',
 }));
 export const englishReportValue=value=>fixed.get(String(value??''))??String(value??'');
 export const reportSentiment=value=>['负向','负面','negative'].includes(String(value??'').toLowerCase())?'negative':['中性','中立','中评','neutral'].includes(String(value??'').toLowerCase())?'neutral':['正向','正面','positive'].includes(String(value??'').toLowerCase())?'positive':'unknown';

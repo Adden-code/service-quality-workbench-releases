@@ -3,6 +3,7 @@ import {nativeExecutionContext} from './native-language-execution.mjs';
 import {nativeDisplayProjection,nativeTaskFromDelivery,assertNativeDeliveryLanguage} from './native-delivery.mjs';
 import {assertNativeReportCoverage,nativeReportMessages,parseNativeReportEnrichment,nativeReportWireValue,nativeReportRetryFeedback} from './native-report-language.mjs';
 import {prepareReportEnrichment} from './report-enrichment.mjs';
+import {englishReportValue} from '../public/report-locale.mjs';
 import {deliveryUnitProgress,projectIncompleteDelivery,adoptIncompleteDelivery} from './delivery-progress.mjs';
 import {REPORT_CLUSTER_POLICY,hasReportClusterPolicy,buildReportIssueClusters} from '../public/report-issue-clusters.mjs';
 import {createJobScheduler,validJobConcurrency,serialOperations,interleaveReportUnits} from './bounded-job-scheduler.mjs';
@@ -149,7 +150,8 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
    return{snapshot:copy(snapshot),enrichment:mergeConsultationReport(snapshot,job,prepared,saved),job:summary(job)};
   }
   const snapshot=await snapshotOf(job),prepared=plan(snapshot,job.modelConfigFingerprint),translations=Object.fromEntries(snapshot.records.map(row=>[row.id,Object.fromEntries(['comment','reply','humanIssue'].map(field=>[field,{status:'empty',text:''}]))])),states=new Map();
-  const excellent=[],clusters=[],vocItems=snapshot.records.filter(row=>['好评负向','中评'].includes(row.evaluationType)&&!row.raw22[8].trim()).map(row=>({id:row.id,valid:false,scene:'',painPoint:'',reason:'评论内容为空，无法归类具体问题。',evidenceQuote:''})),warnings=[];
+  const programText=value=>snapshot.targetLang==='en'?englishReportValue(value):value;
+  const excellent=[],clusters=[],vocItems=snapshot.records.filter(row=>['好评负向','中评'].includes(row.evaluationType)&&!row.raw22[8].trim()).map(row=>({id:row.id,valid:false,scene:'',painPoint:'',reason:programText('评论内容为空，无法归类具体问题。'),evidenceQuote:''})),warnings=[];
   for(const unit of job.units){
    const output=unit.status==='completed'||unit.partialResult===true?await outputOf(job,unit):null;
    if(unit.kind==='translation'){
@@ -166,7 +168,7 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
   const byId=new Map(snapshot.records.map(row=>[row.id,row])),best=new Map();for(const item of excellent)if(!best.has(item.id)||item.score>best.get(item.id).score)best.set(item.id,item);
   const excellentCases=[...best.values()].sort((a,b)=>b.score-a.score||(byId.get(a.id)?.sourceRow||0)-(byId.get(b.id)?.sourceRow||0)).slice(0,5);
   const combined=new Map();for(const cluster of clusters){const key=cluster.ruleId+'\0'+cluster.label.trim().toLowerCase();if(!combined.has(key))combined.set(key,{...cluster,memberIds:[]});const group=combined.get(key);group.memberIds=[...new Set([...group.memberIds,...cluster.memberIds])];}
-  if(snapshot.executionSnapshot?.configuration.basis.executionProfile==='ec-business-v1')for(const row of snapshot.records){if(reportVocKind(snapshot,row.id)==='strong-negative'){const a=snapshot.sceneAudit.find(a=>a.id===row.id),e=a.capabilities?.outputs?.ecommerceClassification?.evidence||[];vocItems.push({id:row.id,valid:false,vocKind:'strong-negative',scene:'强烈负面情绪',painPoint:'',reason:'明确负面态度，纳入负面VOC；不归具体问题类型。',evidenceQuote:e.map(x=>x.quote).join('\n')||row.raw22[8]});}}
+  if(snapshot.executionSnapshot?.configuration.basis.executionProfile==='ec-business-v1')for(const row of snapshot.records){if(reportVocKind(snapshot,row.id)==='strong-negative'){const a=snapshot.sceneAudit.find(a=>a.id===row.id),e=a.capabilities?.outputs?.ecommerceClassification?.evidence||[];vocItems.push({id:row.id,valid:false,vocKind:'strong-negative',scene:programText('强烈负面情绪'),painPoint:'',reason:programText('明确负面态度，纳入负面VOC；不归具体问题类型。'),evidenceQuote:e.map(x=>x.quote).join('\n')||row.raw22[8]});}}
   const enrichment={targetLang:snapshot.targetLang,status:job.status,generatedAt:job.updatedAt,translations,excellentCases,...(hasReportClusterPolicy(snapshot)?buildReportIssueClusters(snapshot,clusters):{issueClusters:[...combined.values()]}),vocItems,warnings,translationStats:{totalTexts:prepared.translations.size,completedTexts,failedTexts,pendingTexts,affectedRecords:failed.size,missingRecords:missing.size,missingCells},analysisComplete:!job.units.some(unit=>unit.kind!=='translation'&&unit.status!=='completed')};
   return{snapshot:copy(snapshot),enrichment,job:summary(job)};
  }
