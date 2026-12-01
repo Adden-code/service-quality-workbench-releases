@@ -11,16 +11,16 @@ test('reference comparison is per rule, labels missing stay unknown, and detail 
   let rows=ecommerceComparison(s);assert.equal(rows[0].agreement,'一致');assert.equal(rows[1].agreement,'不一致');assert.equal(rows[2].agreement,'无有效参考');assert.equal(rows[0].finalVerdict,'');
   s.review.drafts['EC-TEXT']={verdict:'不符合'};rows=ecommerceComparison(s);assert.equal(rows[1].finalVerdict,'');s.review.status='已确认';assert.equal(ecommerceComparison(s)[1].finalVerdict,'不符合');
 });
-test('missing comment dates do not crash exports or management; batch includes them and calendar scope counts exclusions',async()=>{
+test('missing comment dates do not exclude imported records from operation-date statistics',async()=>{
   const {createEcommerceSample}=await import('../public/ecommerce-sample.mjs'),{parseEcommerceFile}=await import('../public/ecommerce-input.mjs');
   const {createCatalog}=await import('../public/catalog.mjs'),{ensureEcommerceCatalog}=await import('../public/ecommerce-catalog.mjs'),{EC_RULE_IDS}=await import('../public/ecommerce-schema.mjs');
   const {createBasisSnapshot}=await import('../public/task-basis.mjs'),{createInitialState,createImportedTask,scopeState}=await import('../public/domain.mjs'),{exportsView}=await import('../public/views.mjs'),{getManagementReport}=await import('../public/management-report.mjs');
   const bytes=await createEcommerceSample(),parsed=await parseEcommerceFile({name:'日期缺失虚构.xlsx',size:bytes.length,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)}),catalog=ensureEcommerceCatalog(createCatalog());
-  const full=createImportedTask(createInitialState(),{name:'日期缺失边界',sessions:parsed.sessions,source:{name:'日期缺失虚构.xlsx',size:bytes.length,sha256:parsed.sessions[0].ecommerce.fileSha256},reviewer:'虚构人',basisSnapshot:createBasisSnapshot(catalog,{effectiveDate:'2026-10-30',ruleIds:EC_RULE_IDS})}),state=scopeState(full,'manual');
+  const full=createImportedTask(createInitialState(),{name:'日期缺失边界',sessions:parsed.sessions,source:{name:'日期缺失虚构.xlsx',size:bytes.length,sha256:parsed.sessions[0].ecommerce.fileSha256},reviewer:'虚构人',now:'2026-10-30T10:00:00+08:00',basisSnapshot:createBasisSnapshot(catalog,{effectiveDate:'2026-10-30',ruleIds:EC_RULE_IDS})}),state=scopeState(full,'manual');
   assert.doesNotThrow(()=>exportsView(state,{dataMode:'manual',reportPeriod:'month',reportTaskId:state.tasks[0].id,includePending:true}));
   const calendar=getManagementReport(state,{period:'month',referenceDate:'2026-10-30'}),batch=getManagementReport(state,{period:'batch',taskId:state.tasks[0].id,referenceDate:'2026-10-30'});
-  assert.equal(calendar.stats.totalSessions,16);assert.equal(calendar.scope.unknownDateCount,2);assert.equal(batch.stats.totalSessions,18);
-  const {overviewView}=await import('../public/views.mjs');assert.match(overviewView(state,{dataMode:'manual',period:'month'}),/2条日期缺失/);
+  assert.equal(calendar.stats.totalSessions,18);assert.equal(calendar.scope.unknownDateCount,0);assert.equal(batch.stats.totalSessions,18);
+  const {overviewView}=await import('../public/views.mjs');assert.doesNotMatch(overviewView(state,{dataMode:'manual',period:'month'}),/data-act="overview-undated-task"/);
 });
 test('downloaded detail workbook and readable report retain original reference alongside AI and final columns',async()=>{
   const {createEcommerceSample}=await import('../public/ecommerce-sample.mjs'),{parseEcommerceFile}=await import('../public/ecommerce-input.mjs');

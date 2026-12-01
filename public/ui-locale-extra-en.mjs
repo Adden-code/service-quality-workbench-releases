@@ -1,5 +1,14 @@
 // Explicit templates and canonical status labels used only for UI display.
 export const UI_EXTRA_EN=Object.freeze({
+  "正在自动测试预置连接，可继续浏览；成功后自动解锁AI质检。": "Testing the preset connection automatically. You can keep browsing; AI inspection becomes available after a successful test.",
+  "预置连接未通过，请接入公司内网后点击测试连接；设置与已保存结果均保留。": "The preset connection could not be verified. Connect to the corporate network and select Test connection. Your settings and saved results are preserved.",
+  "预置连接已自动验证，可以开始AI质检。": "The preset connection has been verified automatically. You can start AI inspection.",
+
+  "AI质检已启动：有效PASS免审，不通过或不确定转人工": "AI inspection started. Eligible Pass findings may bypass review; failures and uncertain findings require human review.",
+  "五项已确认并留痕": "All five checks confirmed and recorded in the audit trail.",
+  "五项草稿已保存；无法判定项保留待补充": "Drafts for all five checks saved. Uncertain findings remain pending supporting information.",
+
+  '本周/本月按工作台导入、质检或审核的实际操作日期筛选，同一会话在所选范围只计一次；全部不按日期或质检状态过滤。趋势按纳入会话的审核完成日期汇总，AI终判沿用终判日期；会话原始时间不用于统计筛选。':'Week/month includes conversations with an import, inspection or review operation in the workbench during the period, counting each conversation once. All applies no date or inspection-status filter. Trends group included conversations by review completion date, or the AI final decision date for AI-final results. Source conversation times do not determine the statistical scope.',
   "批次报告信息":"Batch report details",
   "抽检周期（选填）":"Sampling period (optional)",
   "例如：2026-11 第一周":"For example: first week of November 2026",
@@ -102,11 +111,11 @@ export const UI_EXTRA_EN=Object.freeze({
   '已导出{0}条会话，保留审核状态及依据版本':'Exported {0} conversations, retaining review statuses and reference versions',
   '连接成功 · {0}':'Connection successful · {0}',
   '统计日期 {0} · 文件工作区':'Reporting date {0} · File workspace',
-  '另有{0}条日期缺失/无效未纳入':'{0} records with missing or invalid dates are excluded',
+  '另有{0}条工作台操作日期缺失/无效未纳入':'{0} records with missing or invalid workbench operation dates are excluded',
   '审核完成率 {0}{1}':'Review completion {0}{1}',
   ' · 含{0}条未回复事实':' · Includes {0} unreplied facts',
   '质量分母 {0} 条（排除未回复事实）':'Quality denominator: {0} records (unreplied facts excluded)',
-  '文件工作区：按会话发生时间筛选，趋势按审核完成日期汇总；质量仅含人工已确认质量结果，质量分母 {0} 条；未回复 {1} 条（事实已确认 {2} 条）单列。AI已处理 {3} 条，人工独立判断不计作AI改判。':'File workspace: filtered by conversation occurrence time; trends use review completion dates. Quality metrics include human confirmed quality results only, with a denominator of {0}. {1} unreplied records ({2} confirmed facts) are listed separately. AI processed {3} records. Independent human judgments are not counted as AI changes.',
+  '文件工作区：质量仅含人工已确认质量结果，质量分母 {0} 条；未回复 {1} 条（事实已确认 {2} 条）单列。AI已处理 {3} 条，人工独立判断不计作AI改判。':'File workspace: quality metrics include human confirmed quality results only, with a denominator of {0}. {1} unreplied records ({2} confirmed facts) are listed separately. AI processed {3} records. Independent human judgments are not counted as AI changes.',
   '质量分母 {0} 条中，{1} 条存在不符合；一条会话只计一次。':'{1} of {0} conversations in the quality denominator contain Fail verdicts. Each conversation is counted once.',
   '文件任务 · 统计参考日 {0}':'File tasks · Reporting reference date {0}',
   '本地时效 · {0}':'Local timing · {0}',

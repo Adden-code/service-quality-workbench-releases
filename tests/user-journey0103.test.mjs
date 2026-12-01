@@ -30,9 +30,10 @@ test('incomplete number input survives rendering and remains invalid at submissi
   assert.equal(normalizeExecutionSettings(draft.executionSettings, {raw:true}).concurrency, 3);
 });
 
-test('unknown conversation dates have an explicit route to batch statistics', () => {
+test('unknown workbench operation dates have an explicit route to batch statistics', () => {
   const state = createInitialState();
-  for (const session of state.sessions) session.startedAt = '';
+  for (const task of state.tasks) delete task.createdAt;
+  for (const session of state.sessions) session.review.completedAt = null;
   const ui = {dataMode:'manual', period:'month', dashboardTaskId:state.tasks[0].id};
   const html = overviewView(state, ui);
   assert.match(html, /data-act="overview-undated-task"/);

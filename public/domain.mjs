@@ -660,6 +660,22 @@ export function resetDemoState(state) {
 const percentage = (numerator, denominator) => denominator ? Math.round(numerator / denominator * 1000) / 10 : 0;
 const dayString = date => date.toISOString().slice(0, 10);
 const beijingDay = value => Number.isFinite(Date.parse(value))?dayString(new Date(Date.parse(value)+8*60*60*1000)):'';
+
+// A period is an operation cohort: an import, inspection or review in that
+// period includes the conversation once, regardless of the number of actions.
+// Source conversation/message timestamps are evidence, never workload dates.
+function dashboardOperationDates(session,task,queueRow,activityDates=[],importDates=[]) {
+  const review=session.review||{};
+  const values=[task?.createdAt,session.aiExecution?.startedAt,session.aiExecution?.completedAt,
+    queueRow?.startedAt,queueRow?.completedAt,session.aiDecision?.decidedAt,review.completedAt,
+    review.classification?.at,review.returned?.at,review.resolution?.at,...activityDates,...importDates];
+  for(const decision of session.aiDecisionHistory||[])values.push(decision.decidedAt);
+  for(const retry of session.nativeLanguageRetryHistory||[])values.push(retry.at);
+  for(const key of ['history','classificationHistory','returnHistory','resolutionHistory','timeSegments']) {
+    for(const event of review[key]||[])values.push(event.at);
+  }
+  return [...new Set(values.filter(value=>typeof value==='string'&&value.trim()).map(beijingDay).filter(Boolean))].sort();
+}
 export function getDashboardScope(state, { period = 'month', taskId = '', referenceDate = '2026-10-18', repeatImports = 'separate' } = {}) {
   state=usableTaskState(state);
   if (!['week', 'month', 'batch', 'all'].includes(period)) throw new Error('统计周期 period 无效。');
@@ -671,16 +687,29 @@ export function getDashboardScope(state, { period = 'month', taskId = '', refere
   const start = dayString(startDate);
   const selectedTask = taskId || (period === 'batch' ? state.tasks[0]?.id : '');
   const repeatedTasks=new Set(state.tasks.filter(t=>isRepeatedImport(state,t)).map(t=>t.id));
-  const sessions = state.sessions.filter(item => {
-    const date = beijingDay(item.startedAt);
+  const taskById=new Map(state.tasks.map(task=>[task.id,task]));
+  const queueRows=new Map(state.tasks.flatMap(task=>(task.aiQueue?.rows||[]).map(row=>[row.sessionId,row])));
+  const activityBySession=new Map(),importsByTask=new Map();
+  for(const event of state.activity||[]){
+    if(event.sessionId){
+      if(!activityBySession.has(event.sessionId))activityBySession.set(event.sessionId,[]);
+      activityBySession.get(event.sessionId).push(event.at);
+    }else if(event.taskId&&['导入业务任务','导入演示任务'].includes(event.action)){
+      if(!importsByTask.has(event.taskId))importsByTask.set(event.taskId,[]);
+      importsByTask.get(event.taskId).push(event.at);
+    }
+  }
+  const candidates = state.sessions.filter(item => {
     const repeated=repeatedTasks.has(item.taskId);
     const includeRepeat=Boolean(selectedTask)||repeatImports==='include'||(repeatImports==='only'?repeated:!repeated);
-    const ready=includeRepeat&&(period!=='all'||!['待质检','质检中'].includes(state.tasks.find(task=>task.id===item.taskId)?.status));
-    return ready&&(!selectedTask || item.taskId === selectedTask) && (period === 'batch'||period==='all' || (date >= start && date <= end));
+    return includeRepeat&&(!selectedTask || item.taskId === selectedTask);
   });
-  const dates=sessions.map(item=>beijingDay(item.startedAt)).filter(Boolean).sort();
-  const unknownDateCount=state.sessions.filter(item=>(!selectedTask||item.taskId===selectedTask)&&!beijingDay(item.startedAt)).length;
-  return {sessions,period,taskId:selectedTask,referenceDate,unknownDateCount,start:['batch','all'].includes(period)?(dates[0]||referenceDate):start,end:['batch','all'].includes(period)?(dates.at(-1)||referenceDate):end};
+  const dated=candidates.map(session=>({session,dates:dashboardOperationDates(session,taskById.get(session.taskId),queueRows.get(session.id),activityBySession.get(session.id),importsByTask.get(session.taskId))}));
+  const selected=dated.filter(item=>period==='batch'||period==='all'||item.dates.some(date=>date>=start&&date<=end));
+  const sessions=selected.map(item=>item.session),dates=selected.flatMap(item=>item.dates).sort();
+  const undated=dated.filter(item=>!item.dates.length),unknownDateCount=undated.length;
+  const unknownDateTaskIds=[...new Set(undated.map(item=>item.session.taskId))];
+  return {sessions,period,taskId:selectedTask,referenceDate,unknownDateCount,unknownDateTaskIds,start:['batch','all'].includes(period)?(dates[0]||referenceDate):start,end:['batch','all'].includes(period)?(dates.at(-1)||referenceDate):end};
 }
 
 export function getDashboard(state, options = {}) {

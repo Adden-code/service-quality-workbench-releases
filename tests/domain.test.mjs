@@ -201,7 +201,7 @@ test('batch quality uses confirmed final judgments and treats AI correction and 
   assert.equal(dashboard.trend.reduce((sum, d) => sum + d.reviewed, 0), 3);
 });
 
-test('date filters use conversation date while trends group confirmed completion dates', () => {
+test('date filters use workbench operation dates while trends group confirmed completion dates', () => {
   const state = domain.createInitialState();
   const month = domain.getDashboard(state);
   const week = domain.getDashboard(state, { period: 'week' });
@@ -241,20 +241,20 @@ test('manual evidence references must belong to the edited rule policy scope', (
 test('week means Monday through reference date, excluding Sunday Oct11 and including Monday Oct12', () => {
   const state = domain.createInitialState();
   state.sessions = [
-    { ...structuredClone(domain.demoSessions[0]), id: 'WEEK-SUN', startedAt: '2026-10-11T09:00:00+08:00' },
-    { ...structuredClone(domain.demoSessions[1]), id: 'WEEK-MON', startedAt: '2026-10-12T09:00:00+08:00' },
-    { ...structuredClone(domain.demoSessions[2]), id: 'WEEK-FUTURE', startedAt: '2026-10-15T09:00:00+08:00' },
+    { ...structuredClone(domain.demoSessions[0]), id: 'WEEK-SUN', aiExecution:{startedAt:'2026-10-11T09:00:00+08:00'} },
+    { ...structuredClone(domain.demoSessions[1]), id: 'WEEK-MON', aiExecution:{startedAt:'2026-10-12T09:00:00+08:00'} },
+    { ...structuredClone(domain.demoSessions[2]), id: 'WEEK-FUTURE', aiExecution:{startedAt:'2026-10-15T09:00:00+08:00'} },
   ];
   const dashboard = domain.getDashboard(state, { period: 'week', referenceDate: '2026-10-14' });
-  assert.equal(dashboard.totalSessions, 1, 'only the Monday conversation belongs to this week as of Wednesday');
+  assert.equal(dashboard.totalSessions, 1, 'only the Monday inspection belongs to this week as of Wednesday');
   assert.deepEqual(dashboard.trend.map(point => point.label), ['2026-10-12', '2026-10-13', '2026-10-14']);
 });
 
-test('week boundaries use the conversation date in UTC+08 rather than the timestamp date prefix', () => {
+test('week boundaries use the operation date in UTC+08 rather than the timestamp date prefix', () => {
   const state = domain.createInitialState();
   state.sessions = [
-    { ...structuredClone(domain.demoSessions[0]), id: 'BEFORE-MONDAY', startedAt: '2026-10-11T15:59:59Z' },
-    { ...structuredClone(domain.demoSessions[1]), id: 'MONDAY-MIDNIGHT', startedAt: '2026-10-11T16:00:00Z' },
+    { ...structuredClone(domain.demoSessions[0]), id: 'BEFORE-MONDAY', aiExecution:{startedAt:'2026-10-11T15:59:59Z'} },
+    { ...structuredClone(domain.demoSessions[1]), id: 'MONDAY-MIDNIGHT', aiExecution:{startedAt:'2026-10-11T16:00:00Z'} },
   ];
   const dashboard = domain.getDashboard(state, { period: 'week', referenceDate: '2026-10-14' });
   assert.equal(dashboard.totalSessions, 1, 'Beijing Monday midnight is in this week and Beijing Sunday is excluded');

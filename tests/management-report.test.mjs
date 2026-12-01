@@ -5,13 +5,13 @@ import {createInitialState,getDashboard,INITIAL_TASK_ID,confirmReview,saveReview
 const reportUrl=new URL('../public/management-report.mjs',import.meta.url);
 async function implementation(){assert.ok(existsSync(reportUrl),'缺少独立的管理分析报告');return import(reportUrl);}
 
-test('all-session management scope includes previous months for global completion',async()=>{
+test('all-session management scope includes all operation dates and unfinished batches',async()=>{
  const {getManagementReport,buildManagementHtml}=await implementation();const state=createInitialState();state.sessions[0].startedAt='2026-09-30T09:00:00+08:00';
  const all=getManagementReport(state,{period:'all'}),month=getManagementReport(state,{period:'month'});
- assert.equal(all.stats.totalSessions,32);assert.equal(month.stats.totalSessions,31);assert.equal(all.scope.start,'2026-09-30');
- assert.match(buildManagementHtml(state,{period:'all'}),/全部可审核会话/);
+ assert.equal(all.stats.totalSessions,32);assert.equal(month.stats.totalSessions,32);assert.equal(all.scope.start,'2026-10-01');
+ assert.match(buildManagementHtml(state,{period:'all'}),/全部会话/);
  const withWaiting=createTask(state,{name:'尚待质检',templateIds:['DEMO_PRE001']});
- assert.equal(getManagementReport(withWaiting,{period:'all'}).stats.totalSessions,32);
+ assert.equal(getManagementReport(withWaiting,{period:'all'}).stats.totalSessions,33);
 });
 
 test('management scope and metrics match dashboard for month, week and batch',async()=>{

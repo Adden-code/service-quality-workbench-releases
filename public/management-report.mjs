@@ -7,7 +7,7 @@ import {taskPhaseLabel,ecommerceTimeFacts} from './ecommerce-results.mjs';
 
 const rate=(count,total)=>total?Math.round(count/total*1000)/10:null;
 const displayRate=value=>value===null?'—':`${value}%`;
-const periodNames={month:'本月',week:'本周',batch:'按批次',all:'全部可审核会话'};
+const periodNames={month:'本月',week:'本周',batch:'按批次',all:'全部会话'};
 
 export function getManagementReport(state,options={}){
   const scope=getDashboardScope(state,options),stats=getDashboard(state,options),hasTriage=scope.sessions.some(session=>hasReviewPolicy(session)||hasReviewPolicy(state.tasks.find(task=>task.id===session.taskId)));
@@ -33,7 +33,7 @@ export function getManagementReport(state,options={}){
   const problemRate=rate(stats.problemSessions,qualityReviewedCount);
   const scopeLabel=scope.taskId?(state.tasks.find(task=>task.id===scope.taskId)?.name||scope.taskId):'全部批次';
   const findings=[];findings.push(scope.taskId?'本报告按选定批次完整统计。':options.repeatImports==='include'?'本报告已将再次导入批次并入统计。':options.repeatImports==='only'?'本报告仅统计再次导入批次。':'再次导入批次单列，本报告仅统计首次导入。');
-  if(scope.unknownDateCount&&['week','month'].includes(scope.period))findings.push(`另有${scope.unknownDateCount}条评论时间缺失或无效，未纳入本周/月日期统计；按批次可查看完整工作量。`);
+  if(scope.unknownDateCount&&['week','month'].includes(scope.period))findings.push(`另有${scope.unknownDateCount}条工作台操作日期缺失或无效，未纳入本周/月统计；全部与按批次可查看完整工作量。`);
   if(!stats.totalSessions)findings.push('当前范围暂无会话，请切换统计时间或选择其他批次。');
   else if(!stats.reviewedCount)findings.push('暂无人工已确认结果。本报告仅展示工作量和审核进度，暂不形成最终质量判断。');
   else if(!qualityReviewedCount)findings.push('暂无人工已确认质量结果；已确认的未回复事实只计入审核进度，不计算质量占比。');
@@ -61,7 +61,7 @@ export function getManagementReport(state,options={}){
   });
   const hasRuleCalibration=scope.sessions.some(s=>s.reviewPolicy?.version===2);
   const materialNotice=hasRuleCalibration?'本报告按完整会话统计，逐项最终来源包括已标定规则AI免审与本轮人工确认。混合会话非免审项仍须人工确认；标定状态按任务冻结策略追溯，不把全部规则称为已标定。':hasTriage?`本报告使用任务冻结依据；AI终判 ${stats.aiFinalCount||0} 条，人工确认 ${stats.humanConfirmedCount||0} 条分别统计。仅证据校验通过的AI终判PASS及本轮人工确认进入最终质量分母，待人工FAIL、UNCERTAIN及退回记录排除；未回复事实单列。真实基准未标定。`:!hasManual
-    ? `虚构演示数据 · ${scope.period==='all'?'不限制会话月份；演示参考日':'演示统计截止'} ${scope.referenceDate}。结果来自当前浏览器记录，不代表实际业务质量或真实AI效果。`
+    ? `虚构演示数据 · ${scope.period==='all'?'不限制统计日期；演示参考日':'演示统计截止'} ${scope.referenceDate}。结果来自当前浏览器记录，不代表实际业务质量或真实AI效果。`
     : `${hasDemo?'本报告包含业务导入与虚构演示资料；演示任务AI结论为预置。':'本报告使用业务导入资料。'}${hasAI?'业务AI执行状态按会话记录；AI初判须经人工复核':'业务任务采用人工独立审核，AI未执行'}；规则和政策按各任务保存的快照追溯。统计参考日 ${scope.referenceDate}，质量结果仅覆盖人工已确认质量会话，未回复事实单列。`;
   const tasksById=new Map(state.tasks.map(task=>[task.id,task]));
   const failed=scope.sessions.filter(session=>session.aiExecution?.status==='failed'&&
@@ -93,7 +93,7 @@ export function buildManagementHtml(state,options={}){
     <section class="section"><h2>会话审核趋势</h2><div class="trend-legend"><span><i></i>已审核会话数（条）</span><span><i></i>问题会话数（条）</span></div>${reviewTrendChart(stats.trend)}<p class="caption">按审核完成日期汇总，限于本报告纳入的会话；每条问题会话只计一次。</p><details><summary>查看逐日数据</summary>${table(['审核完成日期','已审核会话数（条）','问题会话数（条）'],stats.trend.map(point=>[point.label,point.reviewed,point.problems]))}</details></section>
     <section class="section"><h2>批次汇总</h2>${model.batches.length?table(['批次','纳入范围（条）','已审核（条）','待确认（条）','已处理仍无法判定（条）','质量分母（条）','未回复事实（条）','事实已确认（条）','问题会话（条）','不符合检查项（项）'],model.batches.map(row=>[row.name,row.total,row.reviewed,row.pending,row.processedUnknown,row.qualityReviewed,row.unreplied,row.confirmedUnreplied,row.problems,row.issues])):'<p class="chart-empty">当前范围暂无会话。</p>'}</section>
     <section class="section"><h2>管理关注事项</h2>${model.actions.length?`<ul class="actions">${model.actions.map(action=>`<li>${e(action)}</li>`).join('')}</ul>`:'<p class="muted">当前没有额外的统计关注事项。</p>'}</section>
-    <section class="section methods"><h2>统计口径</h2><p>进度统计纳入范围内全部会话。质量分布、问题会话和问题项仅使用${model.hasTriage?'有证据的AI终判PASS及本轮人工确认':'人工已确认'}的质量结果；未回复事实单列，事实确认计入审核进度但暂不进入质量分母。AI初判与未确认草稿不进入最终质量统计。${model.hasRuleCalibration?'逐规则标定与判定来源按各任务冻结策略追溯，抽检及非免审项仍须人工。':model.hasTriage?'待人工FAIL、UNCERTAIN与退回记录不计作最终不通过；真实基准未标定。':''}</p><p>本周按周一至${model.hasManual?'统计':'演示'}截止日期、本月按月初至截止日期筛选会话发生时间；按批次纳入所选批次全部会话。“全部可审核会话”不限制月份，但排除尚待质检或质检中的任务，与全局审核完成范围一致。趋势按这些会话的审核完成日期分组，范围内的每日累计与会话汇总对应。</p><p>问题会话占比＝问题会话数÷已确认质量会话数。质量分母排除未回复事实；没有已确认质量会话时显示“—”。该分母口径仍待业务正式确认。无法判定单列，不作为已通过；不符合检查项数与会话条数是不同单位。</p><p>本报告不含逐条原文与个人记录；核查具体问题请另行导出质检明细。没有提供真实人工耗时或上一周期对照，不生成效率提升、根因或环比判断。</p></section>
+    <section class="section methods"><h2>统计口径</h2><p>进度统计纳入范围内全部会话。质量分布、问题会话和问题项仅使用${model.hasTriage?'有证据的AI终判PASS及本轮人工确认':'人工已确认'}的质量结果；未回复事实单列，事实确认计入审核进度但暂不进入质量分母。AI初判与未确认草稿不进入最终质量统计。${model.hasRuleCalibration?'逐规则标定与判定来源按各任务冻结策略追溯，抽检及非免审项仍须人工。':model.hasTriage?'待人工FAIL、UNCERTAIN与退回记录不计作最终不通过；真实基准未标定。':''}</p><p>本周按周一至${model.hasManual?'统计':'演示'}截止日期、本月按月初至截止日期筛选工作台导入、质检或审核的实际操作日期，任一操作命中即纳入，同一会话在所选范围只计一次；不使用来源会话时间。“全部会话”不按日期或质检状态过滤，按批次纳入所选批次全部会话；归档结果保留、作废排除，再次导入遵循所选统计口径。缺少可用操作日期的记录仅从周/月范围排除。趋势按纳入会话的审核完成日期分组，AI终判沿用终判日期；当前保存的最终结果不因操作次数增加。</p><p>问题会话占比＝问题会话数÷已确认质量会话数。质量分母排除未回复事实；没有已确认质量会话时显示“—”。该分母口径仍待业务正式确认。无法判定单列，不作为已通过；不符合检查项数与会话条数是不同单位。</p><p>本报告不含逐条原文与个人记录；核查具体问题请另行导出质检明细。没有提供真实人工耗时或上一周期对照，不生成效率提升、根因或环比判断。</p></section>
     <footer>本地离线报告 · 可使用浏览器打印功能留档 · ${model.hasManual?'业务任务使用原文件与依据快照；审核人标签由人工填写':'数据与规则均为虚构演示'}</footer>
   </main></body></html>`;
 }

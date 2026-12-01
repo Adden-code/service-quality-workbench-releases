@@ -308,7 +308,7 @@ const sourceRecordErrors=['原文来源合同结构无效。','原文或来源�
 export const RAW_EN=Object.freeze({
  '审核备注':'Review notes',
  '下一条会话':'Next conversation',
- '{0}条会话缺少可用日期，未纳入当前周/月统计。':'{0} conversations have no usable date and are excluded from the current week/month statistics.',
+ '{0}条会话缺少可用工作台操作日期，未纳入当前周/月统计；全部与按批次仍可查看。':'{0} conversations have no usable workbench operation date and are excluded from the current week/month statistics. They remain available under All and By batch.',
  '按批次查看完整结果':'View complete batch results',
  '证据引文 {0}':'Evidence quotation {0}',
  '连接测试已收到响应，但未返回约定的 OK。请核对模型名称及接口兼容性后重试。':'The connection test received a response without the expected OK. Check the model name and API compatibility, then retry.',
