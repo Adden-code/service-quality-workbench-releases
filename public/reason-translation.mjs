@@ -1,15 +1,15 @@
 import {getLocale} from './i18n.mjs';
 import {createTranslationClient} from './content-translation-client.mjs';
 import {sessionDisplayFields,sessionDisplayEntries} from './session-display-fields.mjs';
-import {englishDisplayText} from './translation-language.mjs';
+import {englishDisplayText,verifiedEnglishProse} from './translation-language.mjs';
 import {nativeLanguageIssue} from './native-language-validation.mjs';
 import {nativeReviewLanguage,nativeProseFinding,nativeReasonContent,nativeLanguageNotice,nativeReasonRetryAvailable} from './native-review-language.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const han=value=>/[\u3400-\u9fff]/u.test(value);
-// Latin script is not proof of English (Spanish/French can be ASCII too).
-// Every AI prose value needs a matching English translation/verification job.
-const needs=(text,lang)=>lang==='en'?/\p{L}/u.test(text):!han(text)&&/\p{L}/u.test(text);
+// Reliable existing English prose is displayed verbatim. Latin script alone
+// never skips verification, and native frozen-language handling remains above.
+const needs=(text,lang)=>lang==='en'?/\p{L}/u.test(text)&&!verifiedEnglishProse(text):!han(text)&&/\p{L}/u.test(text);
 const values=new Map(),states=new Map();
 const key=(text,lang)=>JSON.stringify([lang,text]);
 export function clearReasonTranslations(){values.clear();states.clear();}

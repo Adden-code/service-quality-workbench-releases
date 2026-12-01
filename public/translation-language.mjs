@@ -1,6 +1,12 @@
+import {checkNativeProse} from './native-language-validation.mjs';
+
 /** Script gate for an English display value, not semantic language detection.
  * Source-language names and quotations stay in Original/audit fields. */
 export function englishDisplayText(text){return typeof text==='string'&&Boolean(text.trim())&&![...text].some(character=>/\p{L}/u.test(character)&&!/\p{Script=Latin}/u.test(character));}
+/** Offline same-language shortcut for generated English explanations only.
+ * Latin script alone is insufficient; short/ambiguous or foreign prose waits
+ * for the existing source-bound translation/verification pipeline. */
+export function verifiedEnglishProse(text){return englishDisplayText(text)&&checkNativeProse(text,'en').status==='verified';}
 export function plausibleEnglishTranslation(text,original){
  return typeof original==='string'&&englishDisplayText(text)&&/\p{L}/u.test(text);
 }

@@ -30,6 +30,9 @@ const fixed=new Map(Object.entries({
  '明确负面态度，纳入负面VOC；不归具体问题类型。':'The comment expresses clear negative sentiment and is included in negative VOC without assigning a specific issue category.',
 }));
 export const englishReportValue=value=>fixed.get(String(value??''))??String(value??'');
+// These are validated program enums, not generated prose needing translation.
+const vocScenes=new Set(['产品质量','兼容性与功能','赠品与配件缺失','售后/退换货','物流配送','客服响应','价格','其他','强烈负面情绪']);
+export function reportVocSceneLabel(value,language='zh',fallback=value=>String(value??'')){return language==='en'&&vocScenes.has(value)?englishReportValue(value):language==='zh'?String(value??''):fallback(value);}
 export const reportSentiment=value=>['负向','负面','negative'].includes(String(value??'').toLowerCase())?'negative':['中性','中立','中评','neutral'].includes(String(value??'').toLowerCase())?'neutral':['正向','正面','positive'].includes(String(value??'').toLowerCase())?'positive':'unknown';
 export function reportEnglishBaseTranslations(snapshot,enrichment={}){
  const reused=new Map();if(snapshot?.targetLang!=='en')return reused;

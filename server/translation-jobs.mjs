@@ -7,7 +7,7 @@ import {createTranslationJobStore,translationStorageError} from './translation-j
 import {TranslationJobError,translationJobId,translationSource,freezeTranslationSource,translationHash} from './translation-source.mjs';
 import {modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
 import {prepareReportEnrichment,parseReportEnrichment,REPORT_ENRICHMENT_PROMPT_VERSION,REPORT_TRANSLATION_PROMPT_VERSION} from './report-enrichment.mjs';
-import {plausibleEnglishTranslation,languageNeutralLiteral} from '../public/translation-language.mjs';
+import {plausibleEnglishTranslation,languageNeutralLiteral,verifiedEnglishProse} from '../public/translation-language.mjs';
 
 export const CONTENT_TRANSLATION_PROMPT_VERSION=`content-translation-v2:${REPORT_ENRICHMENT_PROMPT_VERSION}:translation`;
 // Persisted job/plan identity stays load-compatible; only reusable cache entries
@@ -124,7 +124,12 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
      if(!await scheduler.ready())break;
      unit.status='running';unit.attempts++;unit.startedAt=now();delete unit.error;delete unit.errorCode;await persist(job);const started=Date.now(),input={targetLang:job.targetLang,items:unit.itemIds.map(id=>({id,text:prepared.segments.get(id).text}))};let output,error;
      try{output=await step(`${unit.id}-a${unit.attempts}`,unit.label,input,async()=>{
-       const cached=new Map();for(const item of input.items){const value=await files.cache(prepared.segments.get(item.id).key);if(value){try{const validated=validateOutput({items:[{...value,id:item.id}]},{targetLang:job.targetLang,items:[item]});cached.set(item.id,validated.items[0]);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;}}}
+       const cached=new Map();for(const item of input.items){
+        // Session-display explanations can mix existing English and untranslated
+        // prose. Keep the frozen full source, but never send known English back
+        // to a model, even if an older translation cache/attempt failed.
+        if(job.source.kind==='session-display'&&job.targetLang==='en'&&verifiedEnglishProse(item.text)){const value={id:item.id,translation:item.text,isTargetLanguage:true,detectedLanguage:'en'};cached.set(item.id,validateOutput({items:[value]},{targetLang:job.targetLang,items:[item]}).items[0]);continue;}
+        const value=await files.cache(prepared.segments.get(item.id).key);if(value){try{const validated=validateOutput({items:[{...value,id:item.id}]},{targetLang:job.targetLang,items:[item]});cached.set(item.id,validated.items[0]);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;}}}
        const pending=input.items.filter(item=>!cached.has(item.id));
        if(pending.length){if(!await scheduler.ready())throw Object.assign(new Error('interrupted'),{code:'INTERRUPTED'});if(work.config.configured===false||(work.config.authMode!=='none'&&!work.config.apiKey)||typeof client?.enrichBusinessReport!=='function')throw Object.assign(new Error('not configured'),{code:'NOT_CONFIGURED'});
         const request={targetLang:job.targetLang,items:pending},generated=await scheduler.request(()=>abortable(()=>client.enrichBusinessReport({config:work.config,kind:'translation',input:request,signal:work.controller.signal,trace:{step:(node,data,operation)=>step(`${unit.id}-a${unit.attempts}-${node}`,unit.label+' · '+node,data,operation)}}),work.controller.signal),unit.attempts),validated=validatePartialReportResult('translation',generated,request);
