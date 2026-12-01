@@ -9,6 +9,7 @@ const runtimeModule=relative=>import(pathToFileURL(path.join(runtimeRoot,relativ
 import {chromium} from 'playwright';
 const {createWorkbenchServer}=await runtimeModule('server.mjs');
 const {createWorkspaceStore}=await runtimeModule('server/workspace-store.mjs');
+const {autoActivateNativePilotMaterials}=await runtimeModule('server/native-pilot-materials.mjs');
 const {createAiService}=await runtimeModule('server/ai-service.mjs');
 const {createArkClient}=await runtimeModule('server/ark-client.mjs');
 const {createReportJobs}=await runtimeModule('server/report-jobs.mjs');
@@ -94,7 +95,8 @@ for(const language of ['zh','en'])for(const scene of ['新品产品咨询','电�
  let store,ai,reports,server,browser;
  t.after(async()=>{await browser?.close();if(server)await new Promise(resolve=>server.close(resolve));await reports?.close();await ai?.close();await store?.close();});
  const client=createArkClient({fetchImpl:async(_url,options)=>{const body=JSON.parse(options.body),data=JSON.parse(body.messages[1].content);requests.push({system:body.messages[0].content,data});try{if(data.contract==='native-language-v1'||data.contract==='native-report-v1')if(language==='en')assert.doesNotMatch(body.messages[0].content,/\p{Script=Han}/u);return envelope(reply(data,language));}catch(e){modelFailures.push(e.message);throw e;}}});
- store=await createWorkspaceStore({dataDir,catalogSeed,sceneSeed,nativeLanguageStage:4});await store.enableLanguageGovernance();let current=await store.read();await store.selectLanguage({baseRevision:current.revision,operationId:'select-'+key,actor:'SYNTHETIC TEST',language});current=await store.read();await store.activateNativePilotMaterials(bundle,{baseRevision:current.revision,operationId:'activate-'+key,actor:'SYNTHETIC TEST',reason:'Synthetic fullflow activation; business review pending',acknowledgeUnreviewed:true,bundleHash:languageHash(bundle)});
+ store=await createWorkspaceStore({dataDir,catalogSeed,sceneSeed,nativeLanguageStage:4});await store.enableLanguageGovernance();let current=await store.read();await store.selectLanguage({baseRevision:current.revision,operationId:'select-'+key,actor:'SYNTHETIC TEST',language});current=await autoActivateNativePilotMaterials(store,bundle);
+ const activation=current.state.languageAudit.at(-1);assert.equal(activation.action,'activate-pilot-materials');assert.equal(activation.actor,'system-pilot-auto');assert.equal(activation.reason,'项目组统一授权先行试用');assert.equal(activation.after.acknowledgeUnreviewed,true);assert.equal(activation.after.bundleHash,languageHash(bundle));assert.equal(activation.after.materialStatus,'pilot-unreviewed');
  assert.ok((await store.nativeReadiness()).scenes.every(s=>s.status==='ready'));
  const input=await inputFile(scene),source=await store.putSource(input.bytes,input.name);current=await store.read();const basis=sceneBasisForTask(current.state,current.catalog,scene,new Date().toISOString());assert.equal(basis.rules.length,scene==='新品产品咨询'?17:5);
  const next=createImportedTask(current.state,{name:'SYNTHETIC FULLFLOW '+key,source,sessions:input.sessions,basisSnapshot:basis,reviewer:'SYNTHETIC REVIEWER',now:new Date().toISOString(),executionSettings:{concurrency:1}});let saved=await store.save({baseRevision:current.revision,mutationId:'create-'+key,state:next,catalog:current.catalog}),task=saved.state.tasks[0];

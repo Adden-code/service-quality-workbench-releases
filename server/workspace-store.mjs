@@ -164,13 +164,36 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     }
   }
   const nativeMaterialCache=new Map();
-  const publishedMaterialCache=new Map(),pilotStatusMetadata=new WeakMap();let readinessCache;
+  const publishedMaterialCache=new Map(),pilotStatusMetadata=new WeakMap();let readinessCache,pilotCandidate,pilotPreflightCache;
+  function pilotPreflight(bundle){
+    if(pilotPreflightCache?.bundle===bundle&&pilotPreflightCache.revision===document.revision)return pilotPreflightCache.value;
+    const metadata=pilotBundleMetadata(bundle);
+    // A dry run grants only an in-memory view so the existing resolver can
+    // check exact source bytes and complete execution coverage before install.
+    // This view and its synthetic grant are never persisted or returned as state.
+    const state={...document.state,languageAudit:[...(document.state.languageAudit||[]),{action:'activate-pilot-materials',after:{...metadata,acknowledgeUnreviewed:true}}]};
+    const readiness=nativeLanguageReadiness(state,document.catalog,bundle.materials),scenes=readiness.scenes.filter(item=>metadata.scenes.includes(item.scene));
+    const blocked=scenes.filter(item=>item.status!=='ready'),eligible=scenes.length===metadata.scenes.length&&blocked.length===0;
+    const value={eligible,bundleHash:metadata.bundleHash,scenes,code:blocked.find(item=>item.code==='NATIVE_SOURCE_MISMATCH')?.code||blocked[0]?.code||null};
+    pilotPreflightCache={bundle,revision:document.revision,value};return value;
+  }
   async function publishedMaterials(){
     const values=[];for(const ref of document.state?.languageMaterials?.releases||[]){let material=publishedMaterialCache.get(ref.contentHash);if(!material){material=JSON.parse(await fsOps.readFile(path.join(directory,'language-materials',ref.contentHash+'.json'),'utf8'));validateBilingualMaterial(material);assertMaterialReleaseAllowed(material);if(material.contentHash!==ref.contentHash)languageError('BILINGUAL_HASH_MISMATCH','Published material reference differs from its bytes.');publishedMaterialCache.set(ref.contentHash,material);}values.push(material);}return values;
   }
   async function nativeReadiness(){
     if(readinessCache?.revision===document.revision)return clone(readinessCache.value);
-    const value=nativeLanguageReadiness(document.state,document.catalog,await publishedMaterials(),await selectedNativeFreeze());readinessCache={revision:document.revision,value};return clone(value);
+    const value=nativeLanguageReadiness(document.state,document.catalog,await publishedMaterials(),await selectedNativeFreeze());
+    if(pilotCandidate){
+      const preview=pilotPreflight(pilotCandidate);
+      if(!preview.eligible)for(const item of value.scenes){
+        // Keep any previously installed, matching release usable. Otherwise
+        // expose the rejected candidate's precise gate instead of a misleading
+        // missing-material/activation instruction. A candidate is never ready.
+        const blocked=preview.scenes.find(candidate=>candidate.scene===item.scene&&candidate.status==='blocked');
+        if(item.status!=='ready'&&blocked)Object.assign(item,blocked);
+      }
+    }
+    readinessCache={revision:document.revision,value};return clone(value);
   }
   async function selectedNativeFreeze(){
     const selected=new Map(),audit=document.state?.languageAudit||[];
@@ -257,13 +280,19 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     return clone({initialized:true,baseRevision:revision,revision:document.revision,patch});
   }
   return {
+    preflightNativePilotMaterials(bundle){return serial(async()=>{
+      if(nativeLanguageStage<4)languageError('NATIVE_LANGUAGE_STAGE_PENDING','Pilot preflight requires the complete native interpreter.');
+      pilotCandidate=bundle;readinessCache=undefined;
+      return clone(pilotPreflight(bundle));
+    });},
     nativePilotStatus(bundle){
       if(!bundle)return{available:false,status:'unavailable',materialCount:0,activation:null};
       // The server keeps the loaded resource object private. Polling status must
       // not revalidate/hash all 52 materials; activation always validates anew.
       let metadata=pilotStatusMetadata.get(bundle);if(!metadata){metadata=pilotBundleMetadata(bundle);pilotStatusMetadata.set(bundle,metadata);}
       const activation=currentPilotActivation(document.state,metadata),legacy=workspaceLanguage(document.state)?.mode==='legacy-display-v1';
-      return{available:true,status:legacy?'legacy':activation?'active':'inactive',id:metadata.id,version:metadata.version,bundleHash:metadata.bundleHash,materialCount:bundle.materials.length,scenes:metadata.scenes,activation:activation?{actor:activation.actor,at:activation.at,reason:activation.reason,bundleHash:metadata.bundleHash}:null};
+      const preflight=pilotCandidate===bundle&&!activation&&!legacy?pilotPreflight(bundle):null,blocked=preflight&&!preflight.eligible;
+      return{available:true,status:legacy?'legacy':activation?'active':blocked?'blocked':'inactive',id:metadata.id,version:metadata.version,bundleHash:metadata.bundleHash,materialCount:bundle.materials.length,scenes:metadata.scenes,...(blocked?{code:preflight.code,blockedScenes:preflight.scenes.filter(item=>item.status==='blocked')}:{ }),activation:activation?{actor:activation.actor,at:activation.at,reason:activation.reason,bundleHash:metadata.bundleHash}:null};
     },
     activateNativePilotMaterials(bundle,input){return serial(async()=>{
       if(nativeLanguageStage<4)languageError('NATIVE_LANGUAGE_STAGE_PENDING','Pilot activation requires the complete native interpreter.');
@@ -447,6 +476,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
           const oldIds=new Set(document.state.tasks.map(t=>t.id)),materials=await publishedMaterials(),selectedFreeze=await selectedNativeFreeze();
           for(let i=0;i<(request.state?.tasks||[]).length;i++){
             const task=request.state.tasks[i];if(oldIds.has(task.id))continue;
+            if(pilotCandidate){const blocked=(await nativeReadiness()).scenes.find(item=>item.scene===task.scene&&item.status==='blocked'&&item.code==='NATIVE_SOURCE_MISMATCH');if(blocked)languageError(blocked.code,blocked.detail);}
             if(task.executionSnapshot?.languageExecution){
               const frozen=await readNativeMaterial(task);assertNativeMaterialActivated(document.state,frozen.paired);assertNativeReportCoverage(nativeExecutionContext(task,frozen));nativeDisplayProjection(task,frozen,{delivery:true});task.executionSnapshot.schemaVersion=2;continue;
             }

@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {once} from 'node:events';
+import {pathToFileURL} from 'node:url';
 import {createWorkspaceStore} from '../server/workspace-store.mjs';
+import {autoActivateNativePilotMaterials,PILOT_AUTO_ACTOR,PILOT_AUTO_REASON} from '../server/native-pilot-materials.mjs';
 import {createAiService} from '../server/ai-service.mjs';
 import {createArkClient} from '../server/ark-client.mjs';
 import {createBusinessState,createImportedTask} from '../public/domain.mjs';
@@ -17,7 +20,7 @@ import {nativeExecutionContext,nativeSourceConfiguration} from '../server/native
 import {nativeEcommerceProgramResults,nativeEcommerceBatchFacts} from '../server/native-ecommerce-execution.mjs';
 import {upgradeEcommerceTargetLimitedBasis} from '../public/ecommerce-semantic-policy.mjs';
 import {mergeEcommerceResults} from '../server/ecommerce-engine.mjs';
-import {nativeReadinessNotice,nativePilotMaintenanceDialog} from '../public/workspace-language-ui.mjs';
+import {nativeReadinessNotice,nativePilotMaintenanceDialog,nativeTaskAvailability} from '../public/workspace-language-ui.mjs';
 import {workbook} from '../public/io.mjs';
 import {EC_HEADERS} from '../public/ecommerce-schema.mjs';
 import {parseEcommerceFile} from '../public/ecommerce-input.mjs';
@@ -27,7 +30,7 @@ import {resolveNativeTaskMaterial} from '../server/workspace-language-service.mj
 import {freezeNativeLanguage} from '../server/native-language-materials.mjs';
 import {NATIVE_LANGUAGE_VALIDATOR} from '../public/native-language-validation.mjs';
 const auth={actor:'SYNTHETIC USER AUTHORIZATION',reason:'Synthetic pilot only; business review pending.',authorizationId:'synthetic-pilot',at:now};
-const scratch=path.resolve('outputs/native-pilot-runtime-tests');
+const scratch=path.resolve(process.env.NATIVE_PILOT_TEST_OUTPUT||'outputs/native-pilot-runtime-tests');
 async function setup(t,language='en',{calibrated=false,activate=true,install=true,fsOps}={}){
  await fs.mkdir(scratch,{recursive:true});const dir=await fs.mkdtemp(path.join(scratch,'synthetic-')),f=sceneFixture();
  if(calibrated){const p=f.newSeed.packages[1];p.configuration.basis=upgradeEcommerceTargetLimitedBasis(p.configuration.basis);p.configuration.ruleBindings=p.configuration.basis.rules.map(r=>({ruleId:r.id,ruleVersion:r.version}));for(const col of p.template.columns)if(col.ruleId)col.ruleVersion=p.configuration.ruleBindings.find(r=>r.ruleId===col.ruleId).ruleVersion;}
@@ -73,10 +76,106 @@ test('local activation requires explicit confirmation and binds exact bytes with
  await assert.rejects(f.store.activateNativePilotMaterials(f.bundle,{...input,reason:'Changed'}),{code:'LANGUAGE_OPERATION_CONFLICT'});
  await f.create('新品产品咨询');assert.equal((await f.store.nativeReadiness()).status,'ready');
 });
-test('pilot maintenance is discoverable in both native languages without claiming both scenes ready',async t=>{
+test('pilot maintenance is read-only in both native languages without claiming both scenes ready',async t=>{
  const f=await setup(t,'en',{activate:false}),view=await f.store.read(),status=f.store.nativePilotStatus(f.bundle),readiness=await f.store.nativeReadiness();
  assert.equal(status.status,'inactive');assert.equal(status.bundleHash,languageHash(f.bundle));
- for(const language of ['en','zh']){const state=structuredClone(view.state);state.workspaceSettings.languagePolicy.contentLanguage=language;const html=nativeReadinessNotice(state,readiness,status);assert.match(html,/data-act="native-pilot-open"/);assert.match(html,language==='en'?/Pilot material maintenance/:/试用材料维护/);const dialog=nativePilotMaintenanceDialog(state,status,readiness);assert.match(dialog,/id="native-pilot-actor"/);assert.match(dialog,/id="native-pilot-reason"/);assert.match(dialog,/id="native-pilot-acknowledge" type="checkbox"/);assert.match(dialog,/data-act="native-pilot-activate" disabled/);assert.match(dialog,language==='en'?/have not completed.*business review/:/尚未完成.*业务核对/);assert.match(dialog,language==='en'?/does not make every scene ready/:/不保证所有场景可用/);}
+ for(const language of ['en','zh']){const state=structuredClone(view.state);state.workspaceSettings.languagePolicy.contentLanguage=language;const html=nativeReadinessNotice(state,readiness,status);assert.match(html,/data-act="native-pilot-open"/);assert.match(html,language==='en'?/Pilot material maintenance/:/试用材料维护/);const dialog=nativePilotMaintenanceDialog(state,status,readiness);assert.doesNotMatch(dialog,/native-pilot-(actor|reason|acknowledge|activate)|<input|<textarea/);assert.match(dialog,language==='en'?/have not completed.*business review/:/尚未完成.*业务核对/);assert.match(dialog,language==='en'?/does not make every scene ready/:/不保证所有场景可用/);assert.match(dialog,language==='en'?/Installation and activation history/:/安装与启用记录/);}
+});
+
+for(const language of ['zh','en'])test(`automatic pilot ${language} activation installs once and survives first startup and repeated calls`,async t=>{
+ const f=await setup(t,language,{activate:false,install:false}),before=await f.store.read();
+ assert.equal(before.state.languageMaterials,undefined);
+ // Language is already selected on disk, just as for a workspace opened by a
+ // newer build for the first time. Concurrent callers must not duplicate audit.
+ await f.reopen();
+ const [saved,replayed]=await Promise.all([autoActivateNativePilotMaterials(f.store,f.bundle),autoActivateNativePilotMaterials(f.store,f.bundle)]);
+ assert.deepEqual(replayed,saved);assert.equal(saved.revision,before.revision+2);
+ const installed=saved.state.languageAudit.filter(e=>e.action==='install-pilot-materials'),activated=saved.state.languageAudit.filter(e=>e.action==='activate-pilot-materials');
+ assert.equal(installed.length,1);assert.equal(activated.length,1);
+ const audit=activated[0];assert.equal(audit.actor,PILOT_AUTO_ACTOR);assert.equal(audit.reason,PILOT_AUTO_REASON);assert.equal(audit.after.acknowledgeUnreviewed,true);assert.equal(audit.after.materialStatus,'pilot-unreviewed');assert.equal(audit.after.bundleHash,languageHash(f.bundle));assert.deepEqual(audit.after.materialHashes,f.bundle.materials.map(m=>m.contentHash));
+ const readiness=await f.store.nativeReadiness();assert.ok(readiness.scenes.every(s=>s.status==='ready'),JSON.stringify(readiness));
+ const banner=nativeReadinessNotice(saved.state,readiness,f.store.nativePilotStatus(f.bundle));assert.doesNotMatch(banner,/role="alert"|aria-modal|native-pilot-activate/);
+ if(language==='en')assert.ok(banner.includes('Trial materials are active; business review pending — verify findings against the source.'));
+ const dialog=nativePilotMaintenanceDialog(saved.state,f.store.nativePilotStatus(f.bundle),readiness);assert.match(dialog,/system-pilot-auto/);assert.ok(dialog.includes(PILOT_AUTO_REASON));assert.ok(dialog.includes(languageHash(f.bundle)));assert.doesNotMatch(dialog,/<input|<textarea|native-pilot-activate/);
+ await f.reopen();assert.deepEqual(await autoActivateNativePilotMaterials(f.store,f.bundle),saved);
+ for(const scene of ['新品产品咨询',sceneId]){const task=await f.create(scene),frozen=await f.store.readNativeMaterial(task);assert.equal(frozen.languageExecution.contentLanguage,language);assert.ok(frozen.paired.every(m=>m.review.status==='pilot-unreviewed'));}
+});
+
+test('automatic pilot activation leaves pending, legacy, unavailable and already activated workspaces unchanged',async t=>{
+ const f=await setup(t,'en',{install:false}),active=await f.store.read();
+ assert.deepEqual(await autoActivateNativePilotMaterials(f.store,f.bundle),active);
+ assert.deepEqual(await autoActivateNativePilotMaterials(f.store,null),active);
+ for(const legacy of [false,true]){
+  const dir=await fs.mkdtemp(path.join(scratch,'mode-')),store=await createWorkspaceStore({dataDir:dir,nativeLanguageStage:4});
+  t.after(async()=>{await store.close();assert.ok(dir.startsWith(scratch+path.sep));await fs.rm(dir,{recursive:true,force:true});});
+  if(legacy){await fs.mkdir(path.join(dir,'report-jobs'));await fs.writeFile(path.join(dir,'report-jobs','synthetic-history.json'),'{}');}
+  const before=await store.enableLanguageGovernance();assert.equal(before.state.workspaceSettings.languagePolicy.mode,legacy?'legacy-display-v1':'pending-selection');
+  assert.deepEqual(await autoActivateNativePilotMaterials(store,f.bundle),before);assert.equal((await store.read()).state.languageMaterials,undefined);
+ }
+});
+
+test('automatic bundle upgrades retain old tasks and audit while new tasks use the new exact material bytes',async t=>{
+ const f=await setup(t),historical=[];
+ for(const scene of ['新品产品咨询',sceneId]){const task=await f.create(scene);historical.push({task,frozen:await f.store.readNativeMaterial(task)});}
+ const before=await f.store.read(),nextAuth={...auth,authorizationId:'synthetic-auto-upgrade',reason:'Synthetic bundled upgrade authorization.'};
+ const next={...structuredClone(f.bundle),id:'synthetic-auto-upgrade',version:'2',authorization:nextAuth};
+ next.materials=next.materials.map(m=>authorizePilotMaterial({...m,semanticRevision:m.semanticRevision+'-auto-upgrade'},nextAuth));
+ const after=await autoActivateNativePilotMaterials(f.store,next);
+ assert.deepEqual(after.state.tasks,before.state.tasks);assert.deepEqual(after.state.languageAudit.slice(0,before.state.languageAudit.length),before.state.languageAudit);
+ assert.equal(after.state.languageAudit.at(-1).actor,PILOT_AUTO_ACTOR);assert.equal(after.state.languageAudit.at(-1).after.bundleHash,languageHash(next));assert.equal(f.store.nativePilotStatus(next).status,'active');
+ for(const scene of ['新品产品咨询',sceneId]){const task=await f.create(scene),frozen=await f.store.readNativeMaterial(task);assert.ok(frozen.paired.every(m=>next.materials.some(n=>n.contentHash===m.contentHash)));}
+ await f.reopen();const current=await f.store.read();assert.deepEqual(await autoActivateNativePilotMaterials(f.store,next),current);
+ for(const {task,frozen} of historical)assert.deepEqual(await f.store.readNativeMaterial(task),frozen);
+});
+
+test('automatic activation never bypasses a mismatched rule source and exposes a one-line recovery action',async t=>{
+ const f=await setup(t,'en',{activate:false,install:false}),stale=structuredClone(f.bundle),rule=stale.materials.find(m=>m.scene==='新品产品咨询'&&m.kind==='rule');
+ Object.assign(rule,authorizePilotMaterial({...rule,sourceHash:'0'.repeat(64)},auth));
+ const before=await f.store.read();
+ const saved=await autoActivateNativePilotMaterials(f.store,stale),readiness=await f.store.nativeReadiness(),np=readiness.scenes.find(s=>s.scene==='新品产品咨询');
+ assert.deepEqual(saved,before);assert.equal(saved.state.languageMaterials,undefined);assert.equal(f.store.nativePilotStatus(stale).status,'blocked');assert.equal(f.store.nativePilotStatus(stale).code,'NATIVE_SOURCE_MISMATCH');assert.equal(np.status,'blocked');assert.equal(np.code,'NATIVE_SOURCE_MISMATCH');
+ await assert.rejects(fs.stat(path.join(f.dir,'language-materials')),{code:'ENOENT'});
+ await assert.rejects(f.create('新品产品咨询'),{code:'NATIVE_SOURCE_MISMATCH'});assert.equal((await f.store.read()).state.tasks.length,0);
+ const availability=nativeTaskAvailability(saved.state,readiness,'新品产品咨询');assert.equal(availability.allowed,false);assert.match(availability.message,/ask the material maintainer to install trial materials matching/);assert.doesNotMatch(availability.message,/\n|activate.*resolve|authorize local trial/);
+ const notice=nativeReadinessNotice(saved.state,readiness,f.store.nativePilotStatus(stale));assert.match(notice,/were not activated/);assert.doesNotMatch(notice,/Trial materials are active/);assert.equal((notice.match(/<p>/g)||[]).length,1);
+ assert.equal(readiness.scenes.find(s=>s.scene===sceneId).status,'blocked','An all-or-nothing rejected bundle grants neither scene');
+ const recovered=await autoActivateNativePilotMaterials(f.store,f.bundle);assert.equal(recovered.state.languageAudit.at(-1).actor,PILOT_AUTO_ACTOR);assert.ok((await f.store.nativeReadiness()).scenes.every(s=>s.status==='ready'));
+});
+
+test('automatic preflight leaves incomplete bundles uninstalled and unactivated',async t=>{
+ const f=await setup(t,'en',{activate:false,install:false}),before=await f.store.read(),incomplete={...f.bundle,materials:f.bundle.materials.filter(m=>m.kind==='prompt')};
+ assert.deepEqual(await autoActivateNativePilotMaterials(f.store,incomplete),before);assert.equal(f.store.nativePilotStatus(incomplete).status,'blocked');assert.equal((await f.store.nativeReadiness()).status,'blocked');
+ await assert.rejects(fs.stat(path.join(f.dir,'language-materials')),{code:'ENOENT'});
+});
+
+test('a mismatched bundled upgrade does not fail server startup or alter historical frozen tasks',async t=>{
+ const payload=await fs.mkdtemp(path.join(scratch,'server-payload-'));
+ t.after(async()=>{assert.ok(payload.startsWith(scratch+path.sep));await fs.rm(payload,{recursive:true,force:true});});
+ await fs.mkdir(path.join(payload,'resources'));await fs.mkdir(path.join(payload,'packaging'));
+ await Promise.all(['server','public'].map(dir=>fs.cp(path.resolve(dir),path.join(payload,dir),{recursive:true})));
+ await fs.copyFile(path.resolve('server.mjs'),path.join(payload,'server.mjs'));await fs.copyFile(path.resolve('packaging/version.mjs'),path.join(payload,'packaging/version.mjs'));
+ const {createWorkbenchServer}=await import(pathToFileURL(path.join(payload,'server.mjs')));
+ for(const history of [false,true]){
+  const f=await setup(t,'en',{activate:history,install:history}),task=history?await f.create('新品产品咨询'):null,frozen=task?await f.store.readNativeMaterial(task):null,before=await f.store.read();
+  const stale={...structuredClone(f.bundle),id:'synthetic-rejected-source-upgrade',version:'2'},rule=stale.materials.find(m=>m.scene==='新品产品咨询'&&m.kind==='rule');Object.assign(rule,authorizePilotMaterial({...rule,sourceHash:'0'.repeat(64)},auth));
+  await fs.writeFile(path.join(payload,'resources/native-pilot-materials.json'),JSON.stringify(stale));await f.store.close();
+  const server=await createWorkbenchServer({dataDir:f.dir,nativeLanguageStage:4,catalogSeed:null,sceneSeed:null,automaticBuiltinUpgrade:false,modelConfig:{getPrivate:()=>({configured:false}),publicConfig:()=>({configured:false,connectionTested:false})},arkClient:{test(){throw Error('Unexpected model call in source mismatch test');}}});
+  try{
+   server.listen(0,'127.0.0.1');await once(server,'listening');const origin='http://127.0.0.1:'+server.address().port,response=await fetch(origin+'/api/workspace');assert.equal(response.status,200);
+   const current=await response.json();assert.equal(current.revision,before.revision);assert.deepEqual(current.state,before.state);assert.equal(current.nativePilotStatus.status,'blocked');assert.equal(current.nativePilotStatus.code,'NATIVE_SOURCE_MISMATCH');
+   const np=current.nativeLanguageReadiness.scenes.find(item=>item.scene==='新品产品咨询');assert.equal(np.status,history?'ready':'blocked');if(!history)assert.equal(np.code,'NATIVE_SOURCE_MISMATCH');
+   if(task){const materialResponse=await fetch(origin+`/api/tasks/${encodeURIComponent(task.id)}/native-material`);assert.equal(materialResponse.status,200);assert.ok((await materialResponse.json()).material);}
+  }finally{await new Promise(resolve=>server.close(resolve));}
+  await f.reopen();assert.deepEqual(await f.store.read(),before);if(task)assert.deepEqual(await f.store.readNativeMaterial(task),frozen);
+ }
+});
+
+test('an interrupted automatic activation retries without duplicating the installed bundle audit',async t=>{
+ let fail=false;const fsOps={...fs,rename:async(from,to)=>{if(fail&&path.basename(to)==='workspace.json'){fail=false;throw Error('SYNTHETIC automatic activation write failure');}return fs.rename(from,to);}};
+ const f=await setup(t,'en',{activate:false,install:false,fsOps}),store={...f.store,activateNativePilotMaterials(...args){fail=true;return f.store.activateNativePilotMaterials(...args);}};
+ await assert.rejects(autoActivateNativePilotMaterials(store,f.bundle),/SYNTHETIC automatic activation write failure/);
+ const installed=await f.store.read();assert.equal(installed.state.languageAudit.filter(e=>e.action==='install-pilot-materials').length,1);assert.equal(installed.state.languageAudit.filter(e=>e.action==='activate-pilot-materials').length,0);
+ const saved=await autoActivateNativePilotMaterials(f.store,f.bundle);assert.equal(saved.state.languageAudit.filter(e=>e.action==='install-pilot-materials').length,1);assert.equal(saved.state.languageAudit.filter(e=>e.action==='activate-pilot-materials').length,1);assert.equal(f.store.nativePilotStatus(f.bundle).status,'active');
 });
 test('0.11.26 installed frozen tasks remain readable while every new task path requires local activation',async t=>{
  const f=await setup(t),np=await f.create('新品产品咨询'),ec=await f.create(),npFrozen=await f.store.readNativeMaterial(np),ecFrozen=await f.store.readNativeMaterial(ec);
