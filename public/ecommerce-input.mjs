@@ -1,4 +1,5 @@
 import {parseSystemTables} from './ecommerce-system-input.mjs';
+import {rejectLegacyXls} from './import-file-format.mjs';
 // Core22入口。评价类型、人工答案和扩展列只留原始记录，不投影为判断上下文。
 import { readXlsx, XLSX_ROW_NUMBER, XLSX_DATE_SYSTEM, XLSX_SHEET_NAMES } from './io.mjs';
 import { ecommerceSourceProjection, validateEcommerceRecord, ecommerceTimeValues, ecommerceRecordId } from './ecommerce-schema.mjs';
@@ -38,9 +39,11 @@ export async function parseEcommerceFile(file, { thresholdHours = 24, selectedSh
   try {
     if (typeof thresholdHours !== 'number' || !Number.isFinite(thresholdHours) || thresholdHours <= 0 || thresholdHours > 720) throw new Error('电商时效阈值须为大于0且不超过720小时的有限数字。');
     if (!file || typeof file.arrayBuffer !== 'function') throw new Error('请选择可读取的电商评论文件。');
+    rejectLegacyXls(file.name);
     if (typeof file.name !== 'string' || !/\.xlsx$/i.test(file.name)) throw new Error('电商评论仅支持.xlsx文件。');
     if (Number(file.size) > MAX_FILE) throw new Error('电商文件大小超过8MB，请分批导入。');
     const bytes = new Uint8Array(await file.arrayBuffer());
+    rejectLegacyXls(file.name,bytes);
     if (!bytes.byteLength) throw new Error('电商文件为空。');
     if (bytes.byteLength > MAX_FILE) throw new Error('电商文件大小超过8MB，请分批导入。');
     const tables = await readXlsx(bytes,{maxColumns:16384}),sheetNames=tables[XLSX_SHEET_NAMES],physical = values => values[XLSX_ROW_NUMBER];

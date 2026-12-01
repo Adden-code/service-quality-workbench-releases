@@ -1,6 +1,7 @@
 // 日常业务原文入口；只解析材料，不产生或装载任何 AI 判定。
 import { readXlsx, workbook, XLSX_ROW_NUMBER } from './io.mjs';
 import {isSceneKey} from './scenarios.mjs';
+import {rejectLegacyXls} from './import-file-format.mjs';
 
 const FORMAT = 'SERVICE_QUALITY_INPUT_V1';
 const MAX_FILE = 8 * 1024 * 1024;
@@ -146,10 +147,12 @@ export async function parseBusinessInput(file) {
   const result = sessions => ({ valid: errors.length === 0, errors: [...new Set(errors)], warnings, sessions: errors.length ? [] : sessions, turnCount: errors.length ? 0 : sessions.reduce((n, session) => n + session.turns.length, 0) });
   try {
     if (!file || typeof file.arrayBuffer !== 'function') throw new Error('请选择可读取的业务文件。');
+    rejectLegacyXls(file.name);
     const extension = /\.([^.]+)$/.exec(text(file.name))?.[1]?.toLowerCase();
     if (!['xlsx', 'json'].includes(extension)) throw new Error('业务文件仅支持.xlsx或.json。');
     if (Number(file.size) > MAX_FILE) throw new Error('业务文件大小超过8MB，请分批导入。');
     const bytes = new Uint8Array(await file.arrayBuffer());
+    rejectLegacyXls(file.name,bytes);
     if (!bytes.byteLength) throw new Error('业务文件为空。');
     if (bytes.byteLength > MAX_FILE) throw new Error('业务文件大小超过8MB，请分批导入。');
     let sessions;

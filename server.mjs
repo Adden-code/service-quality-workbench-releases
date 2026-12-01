@@ -1,3 +1,4 @@
+import {nativeRouteStage} from './server/native-route-stage.mjs';
 import {factoryModelDefaults} from './public/factory-model.mjs';
 import {testFactoryModelConnection} from './server/model-bootstrap.mjs';
 import {autoActivateNativePilotMaterials} from './server/native-pilot-materials.mjs';
@@ -140,7 +141,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
       }
       // Stage 1 deliberately has no native execution. A stale tab or direct API
       // cannot bypass the acceptance boundary. Legacy workspaces keep working.
-      if(!['GET','HEAD','OPTIONS'].includes(req.method)&&(/^\/api\/(ai|report-jobs|translation-jobs|raw-structure-jobs)(?:\/|$)/.test(pathname)||/^\/api\/tasks\/[^/]+\/ai(?:\/|$)/.test(pathname)||['/api/scene-config/prepare','/api/rules/prepare','/api/imports/prepare-mapping','/api/conversations/clean'].includes(pathname)))assertNativeStageReady(store.transportSnapshot().state,{stage:/^\/api\/(?:ai|tasks\/[^/]+\/ai)(?:\/|$)/.test(pathname)||nativeLanguageStage>=3&&/^\/api\/(?:report-jobs|translation-jobs)(?:\/|$)/.test(pathname)?nativeLanguageStage:1});
+      if(!['GET','HEAD','OPTIONS'].includes(req.method)&&(/^\/api\/(ai|report-jobs|translation-jobs|raw-structure-jobs)(?:\/|$)/.test(pathname)||/^\/api\/tasks\/[^/]+\/ai(?:\/|$)/.test(pathname)||['/api/scene-config/prepare','/api/rules/prepare','/api/imports/prepare-mapping','/api/conversations/clean'].includes(pathname)))assertNativeStageReady(store.transportSnapshot().state,{stage:nativeRouteStage(pathname,nativeLanguageStage)});
       const nativeMaterialRoute=pathname.match(/^\/api\/tasks\/([^/]+)\/native-material$/);
       if(nativeMaterialRoute&&req.method==='GET'){
         const task=store.transportSnapshot().state.tasks.find(t=>t.id===decodeURIComponent(nativeMaterialRoute[1]));

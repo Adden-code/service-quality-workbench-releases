@@ -1,5 +1,6 @@
 // Reviewed source-column assignments only. Never rewrite a workbook or invent cells.
 import {readXlsx,XLSX_ROW_NUMBER,XLSX_SHEET_NAMES} from './io.mjs';
+import {rejectLegacyXls} from './import-file-format.mjs';
 
 export const REVIEWED_ECOMMERCE_MAPPING_VERSION=1;
 const clone=value=>structuredClone(value);
@@ -44,9 +45,10 @@ async function digest(bytes){
  fail('当前环境不能计算原文件摘要。');
 }
 export async function inspectEcommerceMappingSource(file,{selectedSheet}={}){
+ rejectLegacyXls(file?.name);
  if(!file||typeof file.arrayBuffer!=='function'||!text(file.name,200)||!/\.xlsx$/i.test(file.name))fail('请选择可读取的.xlsx原文件。');
  if(Number(file.size)>8*1024*1024)fail('原文件超过8MB，请分批处理。');
- const bytes=new Uint8Array(await file.arrayBuffer());if(!bytes.byteLength||bytes.byteLength>8*1024*1024)fail('原文件为空或超过8MB。');
+ const bytes=new Uint8Array(await file.arrayBuffer());rejectLegacyXls(file.name,bytes);if(!bytes.byteLength||bytes.byteLength>8*1024*1024)fail('原文件为空或超过8MB。');
  const tables=await readXlsx(bytes,{maxColumns:16384}),sheetNames=tables[XLSX_SHEET_NAMES],availableSheetNames=sheetNames.filter(sheet=>tables[sheet].some(row=>row[XLSX_ROW_NUMBER]===1&&row.some(value=>typeof value==='string'&&value.trim())));
  if(!availableSheetNames.length)fail('未找到第1行真实表头；不能补造来源列。');
  if(selectedSheet!==undefined&&selectedSheet!==null&&selectedSheet!==''&&(typeof selectedSheet!=='string'||!availableSheetNames.includes(selectedSheet)))fail('请选择原文件中有效的工作表。');

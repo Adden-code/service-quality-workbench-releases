@@ -2,6 +2,7 @@
 import {readXlsx,XLSX_ROW_NUMBER} from './io.mjs';
 import {parseBusinessInput} from './business-input.mjs';
 import {isSceneKey} from './scenarios.mjs';
+import {rejectLegacyXls} from './import-file-format.mjs';
 
 const MAX_FILE=8*1024*1024,MAX_EXTRAS=50,MAX_CONTEXT=2000;
 const ROLES=['客户','客服','系统'];
@@ -69,9 +70,11 @@ export function validateInputProfile(profile){
 
 async function spreadsheet(file){
  if(!file||typeof file.arrayBuffer!=='function')fail('请选择可读取的业务Excel文件。');
+ rejectLegacyXls(file.name);
  if(!/\.xlsx$/i.test(String(file.name||'')))fail('原业务表映射仅支持.xlsx文件。');
  if(Number(file.size)>MAX_FILE)fail('文件大小超过8MB，请分批导入。');
  const bytes=new Uint8Array(await file.arrayBuffer());
+ rejectLegacyXls(file.name,bytes);
  if(!bytes.byteLength)fail('文件为空。');
  if(bytes.byteLength>MAX_FILE)fail('文件大小超过8MB，请分批导入。');
  const tables=await readXlsx(bytes);
