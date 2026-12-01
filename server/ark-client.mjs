@@ -1,3 +1,4 @@
+import {SCENE_CLASSIFICATION_CORRECTION_CONTRACT} from './scene-capabilities.mjs';
 import {nativeMessages,nativeCapabilityMessages,adaptNativeRuleOutput,assureNativeResults,assureNativeCapability,nativeAssurance,nativeMessage} from './native-language-execution.mjs';
 import {isBusinessEcommerceBasis,replyStructureFacts} from '../public/ecommerce-business-profile.mjs';
 import {hasTargetCalibrationPolicy} from '../public/ecommerce-semantic-policy.mjs';
@@ -216,7 +217,7 @@ export function createArkClient({fetchImpl=fetch,timeoutMs=240000,maxResponseByt
   return {
     engine:fetchImpl.engine||'native-node',
     async inspectSceneCapability({config,input,signal,trace,retryFeedback,nativeContext}={}){
-      let prepared=prepareSceneCapability(input,retryFeedback);if(nativeContext)prepared=nativeCapabilityMessages(input,prepared,nativeContext);const {content,...meta}=await request(config,prepared.messages,prepared.maxTokens,signal,trace,prepared.responseFormat);
+      let prepared=prepareSceneCapability(input,retryFeedback);if(nativeContext){prepared=nativeCapabilityMessages(input,prepared,nativeContext);if(retryFeedback&&input.capability==='ecommerceClassification')prepared.messages[0].content+='\n'+SCENE_CLASSIFICATION_CORRECTION_CONTRACT;}const {content,...meta}=await request(config,prepared.messages,prepared.maxTokens,signal,trace,prepared.responseFormat);
       return traced(trace,'validation',{capability:input.capability,contract:input.contract,required:prepared.outputSchema.required},async()=>{
         try{let value=parseSceneCapability(content,input);if(nativeContext)value=assureNativeCapability(value,nativeContext,input);return {...value,modelId:meta.modelId||config.model};}
         catch(error){if(nativeContext&&error.unverifiedCandidate)error.unverifiedCandidate={...error.unverifiedCandidate,languageValidation:nativeAssurance(error.unverifiedCandidate,nativeContext,{capability:input.capability,sourceQuotes:(error.unverifiedCandidate.evidence||[]).map(e=>e.quote)})};error.traceOutput={...error.traceOutput,capability:input.capability,code:'INVALID_OUTPUT',message:error.message,...(error.validationReason?{validationReason:error.validationReason}:{})};throw error;}
