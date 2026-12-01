@@ -292,7 +292,10 @@ begin
   ScriptPath := ExpandConstant('{tmp}\installer-snapshot.mjs');
   ExtractTemporaryFile('installer-snapshot.mjs');
   DataPath := GetEnv('DEMO_DATA_DIR');
-  BasePath := ExpandConstant('{localappdata}\MSSQualityWorkbench');
+  { Match the service's workspace registry/cache location, including an explicit LOCALAPPDATA. }
+  BasePath := GetEnv('LOCALAPPDATA');
+  if BasePath = '' then BasePath := ExpandConstant('{localappdata}');
+  BasePath := AddBackslash(BasePath) + 'MSSQualityWorkbench';
   if DataPath = '' then DataPath := BasePath + '\portable';
   ErrorPath := ExpandConstant('{tmp}\installation-snapshot-error.txt');
   Arguments := '"' + ScriptPath + '" ' + Action +
