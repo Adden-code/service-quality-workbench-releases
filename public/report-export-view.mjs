@@ -72,5 +72,5 @@ export function reportConcurrencyControl(ui,job,locked=false){
 }
 import {getLocale,translateError} from './i18n.mjs';
 import {englishDisplayText} from './translation-language.mjs';
-const englishError=value=>{const message=translateError(value),source=String(value?.message??value??'');return message!==source&&englishDisplayText(message)?message:'The operation could not be completed. Retry or review the saved diagnostics.';};
+const englishError=value=>translateError(value,{locale:'en'});
 const englishNotice=()=> 'Saved delivery information updated. Review the generation and translation status below.';

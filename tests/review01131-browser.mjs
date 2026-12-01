@@ -25,6 +25,16 @@ const tab=filter=>page.locator(`[data-act="result-filter"][data-value="${filter}
 const save=async action=>{const response=page.waitForResponse(r=>r.url().endsWith('/api/review')&&r.request().method()==='POST');await page.locator(`[data-act="${action}"]`).click();const r=await response;assert.equal(r.status(),200,await r.text());await page.waitForTimeout(100);};
 try{
  await page.goto(origin+'/#review');await page.locator('[data-inline-rule]').first().waitFor();assert.equal((await ids()).length,5);
+ await page.locator('[data-act="ui-locale"][data-locale="en"]').click();
+ assert.match(await page.locator('.topbar, .top-bar, header').first().innerText().catch(()=>page.locator('body').innerText()),/English/);
+ await page.route('**/api/review',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'合成内部失败：测试文件无法读取',code:'EACCES',diagnosticPath:'D:\\合成测试\\diagnostics.json'})}));
+ await page.locator('[data-act="ec-inline-save"]').click();
+ await page.waitForFunction(()=>document.querySelector('#toast-root')?.textContent.includes('EACCES'));
+ const diagnostic=page.locator('#original-error-diagnostics');await diagnostic.waitFor();assert.equal(await diagnostic.locator('details').getAttribute('open'),null);
+ assert.doesNotMatch(await page.locator('#toast-root').innerText(),/[\u3400-\u9fff]/u);assert.match(await page.locator('#toast-root').innerText(),/Access to a local file was denied/);
+ await diagnostic.locator('summary').click();assert.match(await diagnostic.innerText(),/EACCES/);assert.match(await diagnostic.innerText(),/合成内部失败/);assert.match(await diagnostic.innerText(),/D:\\合成测试\\diagnostics\.json/);assert.match(await diagnostic.innerText(),/\/api\/review/);
+ await page.screenshot({path:path.join(out,'english-original-diagnostics.png'),fullPage:true});
+ await diagnostic.locator('summary').click();await page.unroute('**/api/review');await page.locator('[data-act="ui-locale"][data-locale="zh"]').click();
  await tab('人工修改');assert.deepEqual(await ids(),[]);assert.match(await page.locator('.ec-inline-filter-empty').innerText(),/当前没有人工修改记录/);
  await tab('问题项');assert.deepEqual(await ids(),['EC-TEXT']);
  await page.locator('[data-inline-rule="EC-TEXT"]').focus();await page.keyboard.press('1');assert.deepEqual(await ids(),[]);
@@ -42,7 +52,7 @@ try{
  assert.equal(saved.review.status,'已确认');assert.equal(saved.review.classification.evaluationType,'中评');assert.equal(saved.review.classification.vocKind,'substantive');assert.equal(saved.review.classificationHistory.length,1);
  assert.equal(saved.ecommerce.raw[10],'5');assert.deepEqual(saved.aiResults,s.aiResults);assert.equal(saved.review.drafts['EC-PRIVACY'].reason,'Synthetic hidden note survives filter and save.');assert.equal(Object.keys(saved.review.drafts).length,5);
  await page.screenshot({path:path.join(out,'confirmed-filtered-review.png'),fullPage:true});assert.deepEqual(errors,[]);assert.equal(modelCalls,0);
- await fs.writeFile(path.join(out,'browser-verification.json'),JSON.stringify({status:'passed',sourceRating:5,humanType:'中评',humanVoice:'substantive',allChecks:5,issueFilterExcludesUnknown:true,manualFilterExcludesAIAcceptance:true,hiddenDraftPreserved:true,keyboardVerdict:true,keyboardConfirm:true,sourceAndAIAuditPreserved:true,pageErrors:errors,externalModelCalls:modelCalls},null,2));
+ await fs.writeFile(path.join(out,'browser-verification.json'),JSON.stringify({status:'passed',sourceRating:5,humanType:'中评',humanVoice:'substantive',allChecks:5,issueFilterExcludesUnknown:true,manualFilterExcludesAIAcceptance:true,hiddenDraftPreserved:true,keyboardVerdict:true,keyboardConfirm:true,sourceAndAIAuditPreserved:true,englishErrorCodePreserved:true,originalDiagnosticCollapsedAndReachable:true,diagnosticPathPreserved:true,pageErrors:errors,externalModelCalls:modelCalls},null,2));
  console.log('Review 0.11.31 browser passed');
 }catch(error){await fs.writeFile(path.join(out,'browser-failure.txt'),await page.locator('body').innerText());await page.screenshot({path:path.join(out,'browser-failure.png'),fullPage:true});throw error;}
 finally{await browser.close();await new Promise(r=>server.close(r));}

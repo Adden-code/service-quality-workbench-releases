@@ -16,7 +16,15 @@ import {OPERATOR01122_EN} from './operator01122-locale-en.mjs';
 import {OPERATOR01123_EN} from './operator01123-locale-en.mjs';
 import {OPERATOR01124_EN} from './operator01124-locale-en.mjs';
 import {STARTUP_MAINTENANCE_EN} from './startup-maintenance-locale-en.mjs';
-const UI_EN=Object.freeze({...BASE_UI_EN,...UI_EXTRA_EN,...ONBOARDING_EN,...TRIAGE_EN,...WORKFLOW096_EN,...WORKFLOW097_EN,...IMPORT098_EN,...RAW_EN,...RULE0104_EN,...TASK0104_EN,...REVIEW0105_EN,...OPERATIONS0105_EN,...PENDING0105_EN,...WORKFLOW0107_EN,...OPERATOR01122_EN,...OPERATOR01123_EN,...OPERATOR01124_EN,...STARTUP_MAINTENANCE_EN});
+import {ERROR_REVIEW01131_EN} from './error-review01131-en.mjs';
+import {ERROR_ROOT01131_EN} from './error-root01131-en.mjs';
+import {ERROR_REMAINING01131_EN} from './error-remaining01131-en.mjs';
+import {ERROR_AUX01131_EN} from './error-aux01131-en.mjs';
+import {IMPORT_WORKSPACE_ERRORS01131_EN} from './import-workspace-errors01131-locale-en.mjs';
+import {ERROR_NATIVE01131_EN} from './error-native01131-en.mjs';
+import {errorDisplay} from './error-diagnostics.mjs';
+const UI_EN=Object.freeze({...ERROR_REVIEW01131_EN,...ERROR_ROOT01131_EN,...ERROR_REMAINING01131_EN,...ERROR_AUX01131_EN,...IMPORT_WORKSPACE_ERRORS01131_EN,...BASE_UI_EN,...UI_EXTRA_EN,...ONBOARDING_EN,...TRIAGE_EN,...WORKFLOW096_EN,...WORKFLOW097_EN,...IMPORT098_EN,...RAW_EN,...RULE0104_EN,...TASK0104_EN,...REVIEW0105_EN,...OPERATIONS0105_EN,...PENDING0105_EN,...WORKFLOW0107_EN,...OPERATOR01122_EN,...OPERATOR01123_EN,...OPERATOR01124_EN,...STARTUP_MAINTENANCE_EN});
+const ERROR_EN=Object.freeze({...UI_EN,...ERROR_NATIVE01131_EN,...ERROR_REVIEW01131_EN,...ERROR_ROOT01131_EN,...ERROR_REMAINING01131_EN,...ERROR_AUX01131_EN,...IMPORT_WORKSPACE_ERRORS01131_EN});
 
 export const LOCALE_STORAGE_KEY='service-quality-workbench:locale';
 const browserStorage=()=>{try{return globalThis.localStorage;}catch{return undefined;}};
@@ -78,15 +86,11 @@ export function html(strings,...values){
   return translated.replace(marker,(_,index)=>String(values[Number(index)]));
 }
 export const uiLiteral=text=>html([String(text??'')]);
-export function translateError(error){
+export function translateError(error,{locale:language=locale}={}){
   const source=String(error?.message??error??'');
   if(!source)return '';
-  if(locale==='zh')return source;
-  const translated=t(source);
-  // Unknown Latin-script errors may be Spanish/French as well as English.
-  // Only our mapped messages are trusted English; raw diagnostics stay in logs.
-  if(!/[^\p{Script=Latin}\P{L}]/u.test(translated)&&(translated!==source||Object.values(UI_EN).includes(source)))return translated||'The operation could not be completed.';
-  return 'The operation could not be completed. Check the current settings and retry; technical details remain in the original diagnostic log.';
+  if(language==='zh')return source;
+  return errorDisplay(error,ERROR_EN).message;
 }
 export const uiLabel=value=>String(value??'').split(' · ').map(part=>t(part)).join(' · ');
 export function formatDateTime(value){

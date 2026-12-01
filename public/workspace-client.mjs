@@ -18,7 +18,7 @@ function documentCheck(value){
   if(value.initialized){stateCheck(value.state);validateCatalog(value.catalog);}
   else if(value.revision!==0||value.state!==null||value.catalog!==null)throw new Error('未初始化工作区的响应格式不匹配。');
 }
-function failure(message,status){const error=new Error(message);error.status=status;return error;}
+function failure(message,status,metadata={}){const error=new Error(message);error.status=status;for(const key of ['code','diagnosticPath','operation'])if(typeof metadata[key]==='string'&&metadata[key])error[key]=metadata[key];return error;}
 function reviewBasis(document,sessionId){
   const session=document.state?.sessions.find(item=>item.id===sessionId);
   const task=document.state?.tasks.find(item=>item.id===session?.taskId);
@@ -49,7 +49,7 @@ export function createWorkspaceClient({fetchImpl=globalThis.fetch,storage=null,t
       const response=await fetchImpl(url,{...options,headers:{...options.headers,...(incrementalTransport?{'X-Workspace-Sync':'records-v1','X-Workspace-Revision':String(acknowledged?.revision??-1),'X-Workspace-Epoch':acknowledged?.token||''}:{})},signal:controller.signal,credentials:'same-origin'});
       let value;
       try{value=decoder?await decoder.decode(await response.arrayBuffer(),{baseRevision:acknowledged?.revision,deadline:Date.now()+workspaceReadBudget(response.headers?.get('X-Workspace-Bytes'),timeLimit)}):await response.json();}catch(error){throw failure(decoder&&/工作区|后台数据/.test(error.message)?error.message:'本地服务返回了无法识别的结果，请检查服务版本。',response.ok?undefined:response.status);}
-      if(!response.ok)throw failure(value?.error||`工作区请求失败（${response.status}）`,response.status);
+      if(!response.ok)throw failure(value?.error||`工作区请求失败（${response.status}）`,response.status,{code:value?.code,diagnosticPath:value?.diagnosticPath,operation:url});
       return value;
     }finally{clearTimer(timer);outerSignal?.removeEventListener('abort',cancel);}
   }

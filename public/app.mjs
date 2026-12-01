@@ -1,3 +1,4 @@
+import {mountErrorDiagnostics} from './error-diagnostics-ui.mjs';
 import {createNativeReviewMaterialController,nativeReviewLanguage} from './native-review-language.mjs';
 import {workspaceLanguage} from './workspace-language.mjs';
 import {languageAcceptanceScreen,enforceWorkspaceLocale,nativeReadinessNotice,nativeTaskAvailability,nativePilotMaintenanceDialog} from './workspace-language-ui.mjs';
@@ -96,8 +97,9 @@ async function businessExportApi(url,{method='GET',body,signal}={}){
   const token=workspace.token;if(!token)throw new Error('工作区尚未加载，请稍后重试。');
   if(method!=='GET'&&(workspace.hasPending||workspace.conflicted))throw new Error('请先保存或恢复工作区，再开始生成交付物。');
   const response=await fetch(url,{method,signal,headers:{'X-Workspace-Token':token,...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
-  const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error||'交付任务请求失败。'),{status:response.status});if(method==='POST'&&url==='/api/report-jobs'&&!workspace.hasPending&&!workspace.conflicted)adoptWorkspace(await workspace.refresh());return value;
+  const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error||'交付任务请求失败。'),{status:response.status,code:value.code,diagnosticPath:value.diagnosticPath,operation:url});if(method==='POST'&&url==='/api/report-jobs'&&!workspace.hasPending&&!workspace.conflicted)adoptWorkspace(await workspace.refresh());return value;
 }
+mountErrorDiagnostics(document);
 try{const loaded=await workspace.load();state=loaded.state;catalog=loaded.catalog;languageStage=loaded.nativeLanguageStage||0;applyBundledRuleEnglish(catalog,state);}
 catch(error){storageWarning=getLocale()==='en'?'Workspace loading is delayed. Retrying automatically; editing will unlock when loading succeeds.':`工作区暂未加载：${error.message} 正在自动重试，恢复后自动解除只读。`;persistenceBlocked=true;workspaceLoadFailed=true;}
 try{const response=await fetch('/api/build-info',{cache:'no-store'});if(response.ok)ui.buildInfo=await response.json();}catch{}
@@ -208,7 +210,7 @@ async function writeWorkspace(updater,options){
   if(saving)throw new Error('上一项操作正在保存，请稍候。');
   lockSaving(true);
   try{const value=options?.command&&workspace.supportsReviewCommands?await workspace.reviewCommand(options.command):await workspace.transact(updater,options);adoptWorkspace(value);return value;}
-  catch(error){storageWarning=error.message;renderStorageWarning();throw error;}
+  catch(error){storageWarning=error;renderStorageWarning();throw error;}
   finally{lockSaving(false);}
 }
 async function commit(updater,message,options){
@@ -263,7 +265,7 @@ function render(){
   const businessAvailable=businessTasks(viewState).length>0;
   const views={overview:overviewView,tasks:(viewState,viewUi)=>viewUi.taskDetailId?taskDetailView(viewState,viewUi):tasksView(viewState,viewUi),review:reviewView,rules:(_state,viewUi)=>catalogManager.view('rules',viewUi),knowledge:(_state,viewUi)=>catalogManager.view('policies',viewUi),exports:(s,u)=>businessAvailable?uiHtml`${businessExportManager.view(s,u)}<details class="panel advanced-audit-export" data-disclosure="audit-exports"><summary>追溯与审计导出（高级）</summary>${exportsView(s,u)}</details>`:exportsView(s,u)};
   let content;
-  try{content=views[page[0]](viewState,ui);}catch(error){console.error(error);content=uiHtml`<div class="page-error"><h2>此页未能正常显示</h2><p>${e(uiError(error.message))}</p><button class="btn" data-act="nav" data-page="overview">返回工作概览</button></div>`;}
+  try{content=views[page[0]](viewState,ui);}catch(error){console.error(error);content=uiHtml`<div class="page-error"><h2>此页未能正常显示</h2><p>${e(uiError(error))}</p><button class="btn" data-act="nav" data-page="overview">返回工作概览</button></div>`;}
   const isReview=page[0]==='review';
   renderUpdate(document.getElementById('app'),uiHtml`<div class="layout" data-page="${page[0]}">
     <aside class="sidebar" aria-label="主导航"><a href="#overview" class="brand" data-act="nav" data-page="overview" aria-label="返回工作概览"><div class="brand-mark">质</div><strong>会话质检工作台</strong></a>
@@ -770,7 +772,7 @@ document.addEventListener('click',async event=>{
     else if(action==='export-xlsx')await exportFile('xlsx');
     else if(action==='export-html')await exportFile('html');
     else if(action==='export-management')await exportManagementFile();
-  }catch(error){console.warn(error.message);if(dialog)formError(error.message);else toast(error.message,true);}
+  }catch(error){console.warn(error.message);if(dialog)formError(error);else toast(error,true);}
   finally{releaseRawTiming?.();}
 });
 
@@ -805,11 +807,11 @@ document.addEventListener('change',async event=>{
   if(event.target.id==='import-preview-confirm'&&dialog){dialog.previewConfirmed=event.target.checked;renderDialog();importDraftManager.schedule();return;}
   if(['input-upload','ec-file','input-file'].includes(event.target.id)&&dialog?.file&&event.target.files?.[0]&&event.target.files[0]!==dialog.file){openDialog({type:'import-change-confirm',origin:dialog,nextAction:'file',nextFile:event.target.files[0]});return;}
   importDraftManager.schedule();
-  try{if(await rawWorkbenchManager.change(event.target))return;}catch(error){formError(error.message);return;}
-  if(event.target.id==='raw-start-concurrency'){try{const task=state.tasks.find(item=>item.id===event.target.dataset.task);if(!canSetRawRunConcurrency(task))throw new Error('本次队列已冻结，继续沿用原并发设置。');const concurrency=Number(event.target.value);normalizeExecutionSettings({concurrency},{raw:true});(ui.rawStartConcurrency??={})[task.id]=concurrency;render();}catch(error){toast(error.message,true);}return;}
-  if(event.target.id==='raw-review-session'){const release=rawReviewTimer.suspend();try{await rawReviewTimer.flush();selectSession(event.target.value);}catch(error){toast(error.message,true);}finally{release();}return;}
+  try{if(await rawWorkbenchManager.change(event.target))return;}catch(error){formError(error);return;}
+  if(event.target.id==='raw-start-concurrency'){try{const task=state.tasks.find(item=>item.id===event.target.dataset.task);if(!canSetRawRunConcurrency(task))throw new Error('本次队列已冻结，继续沿用原并发设置。');const concurrency=Number(event.target.value);normalizeExecutionSettings({concurrency},{raw:true});(ui.rawStartConcurrency??={})[task.id]=concurrency;render();}catch(error){toast(error,true);}return;}
+  if(event.target.id==='raw-review-session'){const release=rawReviewTimer.suspend();try{await rawReviewTimer.flush();selectSession(event.target.value);}catch(error){toast(error,true);}finally{release();}return;}
   if(event.target.id==='raw-source-sheet'){await parseFile(dialog.file,{selectedSheet:event.target.value});return;}
-  if(dialog?.type==='new-task'&&['raw-time-mode','raw-source-timezone','raw-product-default'].includes(event.target.id)){try{const root=document.getElementById('overlay-root');updateRawImportOptions(dialog,{timePolicy:{mode:root.querySelector('#raw-time-mode').value,timezone:root.querySelector('#raw-source-timezone').value},productDefault:root.querySelector('#raw-product-default').value,outputLanguage:getLocale()});renderDialog();}catch(error){formError(error.message);}return;}
+  if(dialog?.type==='new-task'&&['raw-time-mode','raw-source-timezone','raw-product-default'].includes(event.target.id)){try{const root=document.getElementById('overlay-root');updateRawImportOptions(dialog,{timePolicy:{mode:root.querySelector('#raw-time-mode').value,timezone:root.querySelector('#raw-source-timezone').value},productDefault:root.querySelector('#raw-product-default').value,outputLanguage:getLocale()});renderDialog();}catch(error){formError(error);}return;}
   if(await ecommerceConversionManager.change(event))return;
   if(await cleaningManager.change(event))return;
   if(qualityInsightsManager.change(event))return;
@@ -823,7 +825,7 @@ document.addEventListener('change',async event=>{
   if(ecommerceManager.change(event))return;
   if(importManager.change(event))return;
   if(catalogManager.change(event))return;
-  try{if(reviewRoutingController.handleChange(event))return;}catch(error){formError(error.message);return;}
+  try{if(reviewRoutingController.handleChange(event))return;}catch(error){formError(error);return;}
   const value=event.target.value;
   if(event.target.id==='task-status-filter'){ui.taskStatus=value;render();return;}
   if(handleTaskRuleSelectionChange(event,{dialog,root:document.getElementById('overlay-root'),refreshBasis,renderDialog}))return;

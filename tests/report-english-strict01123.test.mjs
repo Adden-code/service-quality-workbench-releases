@@ -79,5 +79,5 @@ test('unknown Latin-script provider errors and notices are not assumed to be Eng
  const state=managerState(),job=summaryFixture({status:'failed',nodes:[{id:'n1',status:'failed',error:'La solicitud del modelo ha fallado.',attempts:1}]}),model={job,error:'La solicitud del modelo ha fallado.',notice:'Le rapport est disponible.',translationError:'La traduction a échoué.'};
  const html=englishBusinessExportView(state,{...businessUI(),businessReportLanguage:'en'},model,state.tasks);
  for(const source of ['La solicitud del modelo ha fallado.','Le rapport est disponible.','La traduction a échoué.'])assert.ok(!html.includes(source));
- assert.match(html,/The operation could not be completed/);
+ assert.match(html,/Open Original diagnostics \(SQE-[A-F0-9]+\)/);
 });
