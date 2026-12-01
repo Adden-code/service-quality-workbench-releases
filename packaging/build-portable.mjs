@@ -21,7 +21,7 @@ import {validateNativeReleasePayload,nativeReleaseGuide,nativePilotReleaseGuide,
 
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const portableVersion=productVersion;
-export const portableFiles=Object.freeze([...payloadFiles.filter(p=>p!=='launch-demo.mjs'),'packaging/portable-runtime.mjs','packaging/portable-launch.mjs','packaging/desktop-host.mjs','packaging/version.mjs','packaging/startup-diagnostics.mjs']);
+export const portableFiles=Object.freeze([...payloadFiles.filter(p=>p!=='launch-demo.mjs'),'packaging/portable-runtime.mjs','packaging/portable-launch.mjs','packaging/desktop-host.mjs','packaging/version.mjs','packaging/startup-diagnostics.mjs','packaging/installer-snapshot.mjs']);
 export const portableModules=Object.freeze(['java.se','jdk.crypto.ec','jdk.crypto.mscapi','jdk.unsupported','jdk.charsets','jdk.localedata','jdk.zipfs']);
 const partName=/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const shaPattern=/^[a-f0-9]{64}$/;

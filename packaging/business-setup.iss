@@ -65,6 +65,12 @@ english.IntegrityFailed=Installation incomplete — verification failed
 chinesesimp.IntegrityFailed=安装不完整：文件校验失败
 english.IntegrityRepair=Run this installer again to repair it. Your business data will not be lost. If the same files keep disappearing, ask IT to check application-control or antivirus events. Details:
 chinesesimp.IntegrityRepair=请重新运行本安装包即可修复，业务数据不会丢失。若同一文件反复缺失，请联系IT检查应用控制或安全软件事件。问题文件：
+english.SnapshotPreparing=Saving a verified data snapshot before upgrading...
+chinesesimp.SnapshotPreparing=正在保存升级前数据快照…
+english.SnapshotFailed=The safety snapshot could not complete. Program files were not changed. Close the workbench and rerun this installer. Details:
+chinesesimp.SnapshotFailed=升级前快照未完成，程序文件尚未覆盖。请关闭工作台后重跑安装包。详情：
+english.SnapshotFinishFailed=Program verification passed, but rollback retention could not finish. Existing safety copies are retained. Details:
+chinesesimp.SnapshotFinishFailed=程序校验通过，但回滚留存整理未完成。现有安全快照保留。详情：
 english.IntegrityPassed=All installed program files passed verification.
 chinesesimp.IntegrityPassed=全部安装文件校验通过。
 
@@ -78,6 +84,7 @@ Source: "{#PayloadDir}\packaging\portable-launch.mjs"; Flags: dontcopy
 Source: "{#PayloadDir}\packaging\portable-runtime.mjs"; Flags: dontcopy
 Source: "{#PayloadDir}\packaging\startup-diagnostics.mjs"; Flags: dontcopy
 Source: "{#PayloadDir}\packaging\version.mjs"; Flags: dontcopy
+Source: "{#PayloadDir}\packaging\installer-snapshot.mjs"; Flags: dontcopy
 Source: "{#PayloadDir}\QualityWorkbench.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\Microsoft.Web.WebView2.Core.dll"; Flags: dontcopy
 Source: "{#PayloadDir}\Microsoft.Web.WebView2.WinForms.dll"; Flags: dontcopy
@@ -112,6 +119,8 @@ var
   IntegrityChecked: Integer;
   IntegrityPassed: Boolean;
   IntegrityMemo: TNewMemo;
+
+function SnapshotOperation(Action: String; var Failure: String): Boolean; forward;
 
 function InstallationVerified: Boolean;
 begin
@@ -152,7 +161,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  RepairInfo, Summary: String;
+  RepairInfo, Summary, SnapshotFailure, RepairInstaller: String;
+  CachedInstaller: AnsiString;
 begin
   if CurStep = ssPostInstall then begin
     WizardForm.StatusLabel.Caption := CustomMessage('IntegrityChecking');
@@ -167,9 +177,20 @@ begin
     end;
     Log(Summary + ' report=' + IntegrityReport);
     if IntegrityPassed then begin
+      if not SnapshotOperation('finish', SnapshotFailure) then begin
+        Log(SnapshotFailure);
+        if not WizardSilent then MsgBox(CustomMessage('SnapshotFinishFailed') + #13#10 + SnapshotFailure, mbError, MB_OK);
+      end;
       RepairInfo := ExpandConstant('{app}\installer-repair.ini');
+      RepairInstaller := ExpandConstant('{srcexe}');
+      if LoadStringFromFile(ExpandConstant('{tmp}\installation-snapshot.json.installer.txt'), CachedInstaller) then begin
+        if FileExists(UTF8Decode(CachedInstaller)) then begin
+          if CompareText(GetSHA256OfFile(UTF8Decode(CachedInstaller)), GetSHA256OfFile(ExpandConstant('{srcexe}'))) = 0 then
+            RepairInstaller := UTF8Decode(CachedInstaller);
+        end;
+      end;
       SaveStringToFile(RepairInfo, UTF8Encode('[Repair]' + #13#10 +
-        'Installer=' + ExpandConstant('{srcexe}') + #13#10 +
+        'Installer=' + RepairInstaller + #13#10 +
         'SHA256=' + GetSHA256OfFile(ExpandConstant('{srcexe}')) + #13#10 +
         'Version={#ProductVersion}' + #13#10), False);
     end;
@@ -260,6 +281,36 @@ begin
   end;
 end;
 
+function SnapshotOperation(Action: String; var Failure: String): Boolean;
+var
+  NodePath, ScriptPath, DataPath, BasePath, Arguments, ErrorPath: String;
+  ResultCode: Integer;
+  Details: AnsiString;
+begin
+  ExtractTemporaryFile('node.exe');
+  NodePath := ExpandConstant('{tmp}\node.exe');
+  ScriptPath := ExpandConstant('{tmp}\installer-snapshot.mjs');
+  ExtractTemporaryFile('installer-snapshot.mjs');
+  DataPath := GetEnv('DEMO_DATA_DIR');
+  BasePath := ExpandConstant('{localappdata}\MSSQualityWorkbench');
+  if DataPath = '' then DataPath := BasePath + '\portable';
+  ErrorPath := ExpandConstant('{tmp}\installation-snapshot-error.txt');
+  Arguments := '"' + ScriptPath + '" ' + Action +
+    ' --home "' + ExpandConstant('{app}') + '" --instances "' + BasePath + '\instances" --bindings "' + BasePath + '\workspace-bindings"' +
+    ' --data "' + DataPath + '" --snapshots "' + BasePath + '\installation-snapshots"' +
+    ' --installers "' + BasePath + '\installers" --version "{#ProductVersion}"' +
+    ' --receipt "' + ExpandConstant('{tmp}\installation-snapshot.json') + '"' +
+    ' --repair "' + ExpandConstant('{app}\installer-repair.ini') + '"' +
+    ' --installer "' + ExpandConstant('{srcexe}') + '" --error-file "' + ErrorPath + '"';
+  Result := Exec(NodePath, Arguments, ExtractFileDir(NodePath), SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := Result and (ResultCode = 0);
+  if not Result then begin
+    Failure := CustomMessage('SnapshotFailed');
+    if LoadStringFromFile(ErrorPath, Details) then Failure := Failure + #13#10 + UTF8Decode(Details);
+    Log(Failure);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Failure: String;
@@ -270,8 +321,16 @@ begin
       Result := CustomMessage('StopCommandFailed');
       Exit;
     end;
-  if not StopOwnRuntime(True, Failure) then
+  if not SnapshotOperation('discover', Failure) then begin
     Result := Failure;
+    Exit;
+  end;
+  if not StopOwnRuntime(True, Failure) then begin
+    Result := Failure;
+    Exit;
+  end;
+  WizardForm.StatusLabel.Caption := CustomMessage('SnapshotPreparing');
+  if not SnapshotOperation('prepare', Failure) then Result := Failure;
 end;
 
 function InitializeUninstall(): Boolean;

@@ -66,7 +66,7 @@ export function getConfig({rootDir=bundleRoot,env=process.env}={}){
   const rawTimeout=env.PORTABLE_STARTUP_TIMEOUT_MS??'90000';
   if(!/^\d+$/.test(rawTimeout)||Number(rawTimeout)<1000||Number(rawTimeout)>180000)throw error('INVALID_TIMEOUT','启动等待时间须为1000至180000毫秒。');
   const installationIndexDir=path.resolve(env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'MSSQualityWorkbench','instances');
-  return {...layout,dataDir,installationIndexDir,appPort,workerPort,instanceFile:path.join(dataDir,'.portable-instance.json'),lockFile:path.join(dataDir,'.portable-instance.lock'),logsDir:path.join(dataDir,'logs'),startupTimeoutMs:Number(rawTimeout)};
+  return {...layout,dataDir,installationIndexDir,workspaceBindingsDir:path.join(path.dirname(installationIndexDir),'workspace-bindings'),appPort,workerPort,instanceFile:path.join(dataDir,'.portable-instance.json'),lockFile:path.join(dataDir,'.portable-instance.lock'),logsDir:path.join(dataDir,'logs'),startupTimeoutMs:Number(rawTimeout)};
 }
 
 async function plainFile(file,{optional=false}={}){
@@ -127,6 +127,11 @@ async function registerInstallation(config,record){
   // Discovery carries only identity and location, never either private control or model tokens.
   const locator={version:1,rootDir:record.rootDir,dataDir:record.dataDir,rootId:record.rootId,instanceId:record.instanceId,pid:record.pid};
   try{await fs.writeFile(temporary,JSON.stringify(locator),{flag:'wx',mode:0o600});await fs.rename(temporary,file);}finally{await fs.unlink(temporary).catch(()=>{});}
+  // Non-secret location binding survives normal shutdown for offline upgrade snapshots.
+  const bindingRoot=config.workspaceBindingsDir||path.join(path.dirname(config.installationIndexDir),'workspace-bindings');
+  const bindings=path.join(bindingRoot,path.basename(directory));await fs.mkdir(bindings,{recursive:true,mode:0o700});
+  const bindingFile=path.join(bindings,record.rootId+'.json'),bindingTemp=bindingFile+'.'+record.instanceId+'.tmp';
+  try{await fs.writeFile(bindingTemp,JSON.stringify({version:1,rootDir:record.rootDir,dataDir:record.dataDir,rootId:record.rootId}),{flag:'wx',mode:0o600});await fs.rename(bindingTemp,bindingFile);}finally{await fs.unlink(bindingTemp).catch(()=>{});}
   return file;
 }
 async function unregisterInstallation(file,instanceId){
