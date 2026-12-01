@@ -14,7 +14,7 @@ import {taskProblemSummary} from './task-diagnostics.mjs';
 import {renderUpdate} from './render-update.mjs';
 import {usesInlineEcommerce,saveInlineEcommerce,inlineDrafts} from './ecommerce-inline-review.mjs';
 import {localBasisDate,defaultSceneRuleIds} from './catalog-scenes.mjs';
-import {saveClassificationReview} from './ecommerce-classification-review.mjs';
+import {saveClassificationReview,readClassificationReviewForm,syncClassificationVoiceForm} from './ecommerce-classification-review.mjs';
 import {createRuleCalibrationManager} from './rule-calibration-ui.mjs';
 import {taskLifecycleDialog} from './task-lifecycle-ui.mjs';
 import {usableTaskState,isVoidedTask,isInactiveTask} from './task-lifecycle.mjs';
@@ -696,7 +696,7 @@ document.addEventListener('click',async event=>{
     else if(action==='ec-inline-edit'){document.querySelector(`[data-inline-rule="${button.dataset.rule}"] button`)?.focus();}
     else if(action==='ec-inline-save'||action==='ec-inline-confirm'){
       const sessionId=ui.selectedId,edits=structuredClone(ui.ecInlineDrafts?.[sessionId]||{}),at=reviewNow(),confirm=action==='ec-inline-confirm';
-      const classification=document.querySelector('#ec-review-type')?{evaluationType:document.querySelector('#ec-review-type').value,vocKind:document.querySelector('#ec-review-voc').value,reason:document.querySelector('#ec-review-reason').value}:undefined;
+      const classification=readClassificationReviewForm(document);
       await commit(latest=>saveInlineEcommerce(latest,sessionId,edits,at,{confirm,classification}),confirm?'五项已确认并留痕':'五项草稿已保存；无法判定项保留待补充',{reviewSessionId:sessionId,deferRender:true,command:{action:'ecommerce',sessionId,at:at,edits,confirm,classification}});
       if(ui.ecInlineDrafts)delete ui.ecInlineDrafts[sessionId];if(ui.ecClassificationDrafts)delete ui.ecClassificationDrafts[sessionId];render();
     }
@@ -713,7 +713,7 @@ document.addEventListener('click',async event=>{
     }
     else if(action==='accept-ai'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>acceptAI(latest,sessionId,now),'未修改项已采用AI结论；现有人工修改保持不变',{reviewSessionId:sessionId,command:{action:'accept',sessionId,at:now}});}
     else if(action==='save-draft'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>reopenReview(latest,sessionId,now),'当前审核已暂存',{reviewSessionId:sessionId,command:{action:'reopen',sessionId,at:now}});}
-    else if(action==='ec-classification-save'){const sessionId=ui.selectedId,packet={evaluationType:document.querySelector('#ec-review-type').value,vocKind:document.querySelector('#ec-review-voc').value,reason:document.querySelector('#ec-review-reason').value},at=reviewNow();await commit(latest=>saveClassificationReview(latest,sessionId,packet,at),undefined,{reviewSessionId:sessionId,command:{action:'classification',sessionId,at:at,packet}});}
+    else if(action==='ec-classification-save'){const sessionId=ui.selectedId,packet=readClassificationReviewForm(document),at=reviewNow();await commit(latest=>saveClassificationReview(latest,sessionId,packet,at),undefined,{reviewSessionId:sessionId,command:{action:'classification',sessionId,at:at,packet}});}
     else if(action==='confirm-review')openDialog({type:'confirm-review'});
     else if(action==='confirm-unreplied')openDialog({type:'confirm-unreplied'});
     else if(action==='commit-unreplied'){
@@ -783,7 +783,7 @@ function updateSearch(event){
 }
 document.addEventListener('input',event=>{const rule=event.target.dataset?.inlineReason;if(rule&&current()){const edits=(ui.ecInlineDrafts??={})[ui.selectedId]??={};edits[rule]={...edits[rule],reason:event.target.value};}});
 document.addEventListener('input',updateSearch);
-for(const eventName of ['input','change'])document.addEventListener(eventName,event=>{const keys={'ec-review-type':'evaluationType','ec-review-voc':'vocKind','ec-review-reason':'reason'},key=keys[event.target.id];if(!key||!current())return;const prior=(ui.ecClassificationDrafts??={})[ui.selectedId]??={...(current().review.classification||current().sceneCapabilities?.outputs?.ecommerceClassification?.value||{}),reason:current().review.classification?.reason||''};prior[key]=event.target.value;});
+for(const eventName of ['input','change'])document.addEventListener(eventName,event=>{const keys={'ec-review-type':'evaluationType','ec-review-voc':'vocKind','ec-review-reason':'reason'},key=keys[event.target.id];if(!key||!current())return;const prior=(ui.ecClassificationDrafts??={})[ui.selectedId]??={...(current().review.classification||current().sceneCapabilities?.outputs?.ecommerceClassification?.value||{}),reason:current().review.classification?.reason||''};prior[key]=event.target.value;if(key!=='reason')prior.vocKind=syncClassificationVoiceForm(document);});
 document.addEventListener('input',event=>updateTaskDraftInput(dialog,event.target));
 document.addEventListener('input',()=>importDraftManager.schedule());
 document.addEventListener('input',event=>{if(!sceneConfigurationManager.input(event))scenarioManager.input(event);});

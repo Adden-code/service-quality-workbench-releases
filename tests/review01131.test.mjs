@@ -66,7 +66,7 @@ test('result tab empty states and independent classification guidance are biling
   assert.match(issues,locale==='zh'?/当前没有不符合项/:/No failing checks/);
   assert.match(manual,locale==='zh'?/当前没有人工修改记录/:/No human changes yet/);
   assert.match(manual,locale==='zh'?/可切换“全部”查看所有检查项/:/Switch to All to view every check/);
-  assert.match(classificationReviewForm(s),locale==='zh'?/人工可独立选择评价类型和用户声音/:/Choose the review type and customer voice independently/);
+  assert.match(classificationReviewForm(s),locale==='zh'?/评价类型不受原始评分档限制/:/The source rating does not restrict the review type/);
   assert.equal(rowIds(issues).length,0);assert.equal(rowIds(manual).length,0);
  }}finally{setLocale(prior);}
 });
