@@ -10,7 +10,9 @@ export const classificationReviewed=s=>Boolean(s.review?.classification?.runId==
 export const classificationChanged=s=>classificationReviewed(s)&&s.review.classification.changed;
 /** Human classifications are independent of the AI rating-band and type/voice contract. */
 export function validHumanClassificationFields({evaluationType,vocKind,reason,reviewer,at}={}){
- return ['好评正向','好评负向','中评','差评','无效评价'].includes(evaluationType)&&['substantive','strong-negative','none'].includes(vocKind)&&typeof reason==='string'&&Boolean(reason.trim())&&reason.length<=2000&&typeof reviewer==='string'&&Boolean(reviewer.trim())&&typeof at==='string'&&/(Z|[+-]\d\d:\d\d)$/.test(at)&&Number.isFinite(Date.parse(at));
+ const match=typeof at==='string'&&at.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-](\d{2}):(\d{2}))$/);
+ const date=match&&Date.parse(match[1]+'T00:00:00Z'),validTime=Boolean(match&&Number.isFinite(date)&&!match[1].startsWith('0000-')&&new Date(date).toISOString().slice(0,10)===match[1]&&+match[2]<=23&&+match[3]<=59&&+match[4]<=59&&(match[5]==='Z'||(+match[6]<=14&&+match[7]<=59&&(+match[6]!==14||+match[7]===0)))&&Number.isFinite(Date.parse(at)));
+ return ['好评正向','好评负向','中评','差评','无效评价'].includes(evaluationType)&&['substantive','strong-negative','none'].includes(vocKind)&&typeof reason==='string'&&Boolean(reason.trim())&&reason.length<=2000&&typeof reviewer==='string'&&Boolean(reviewer.trim())&&validTime;
 }
 const targetReviewChanged=s=>classificationReviewed(s)&&classificationDependentRuleIds(s).includes('EC-TARGET')&&(classificationChanged(s)||Boolean(s.review.classificationHistory?.at(-1)?.before&&s.review.classificationHistory.at(-1).before.evaluationType!==s.review.classification.evaluationType));
 export function classificationNeedsJudgment(s,ruleId){return s.aiExecution?.status==='completed'&&(ruleId==='EC-TARGET'?targetReviewChanged(s):classificationChanged(s))&&classificationDependentRuleIds(s).includes(ruleId)&&(!s.review.drafts[ruleId]||s.review.drafts[ruleId].source==='AI接受'||!s.review.history?.some(h=>h.ruleId===ruleId&&Date.parse(h.at)>=Date.parse(s.review.classification.at)));}

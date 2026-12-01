@@ -34,7 +34,7 @@ test('classification edits preserve successive audit values and original AI outp
 
 test('human shared validation still rejects missing/invalid fields at save and persistence',async()=>{
  const {state,catalog}=await reviewFixture01131(),s=state.sessions[0],valid=saveClassificationReview(state,s.id,packet,REVIEW_AT);
- for(const patch of [{evaluationType:'unknown'},{vocKind:'unknown'},{reason:''},{reason:' '.repeat(3)},{reason:'x'.repeat(2001)},{reason:42},{reviewer:''},{at:'2026-12-01T09:00:00'},{at:'bad'}]){
+ for(const patch of [{evaluationType:'unknown'},{vocKind:'unknown'},{reason:''},{reason:' '.repeat(3)},{reason:'x'.repeat(2001)},{reason:42},{reviewer:''},{at:'2026-12-01T09:00:00'},{at:'2026-02-30T09:00:00Z'},{at:'2026-12-01T24:00:00Z'},{at:'2026-12-01T09:00:00+15:00'},{at:'bad'}]){
   const value={...valid.sessions[0].review.classification,...patch};assert.equal(validHumanClassificationFields(value),false);
   const input=structuredClone(state);input.sessions[0].review.reviewer=value.reviewer;
   assert.throws(()=>saveClassificationReview(input,s.id,value,value.at),/请选择分类/);
