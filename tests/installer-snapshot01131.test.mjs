@@ -75,5 +75,6 @@ test('setup does trusted stop and snapshot before overwrite; verification preced
  const source=await fs.readFile('packaging/business-setup.iss','utf8');const prepare=source.slice(source.indexOf('function PrepareToInstall'));
  assert.ok(prepare.indexOf('StopOwnRuntime(True')<prepare.indexOf("SnapshotOperation('prepare'"));assert.ok(source.indexOf('VerifyInstalledPayload;')<source.indexOf("SnapshotOperation('finish'"));assert.match(source,/installer-snapshot\.mjs.*dontcopy/);assert.match(source,/IntegrityPassed then begin/);
  assert.match(source,/installation-snapshot\.json\.installer\.txt/);assert.match(source,/'Installer=' \+ RepairInstaller/);
+ assert.equal((source.match(/ExtractTemporaryFile\(/g)||[]).length,1,'trusted executable extraction happens only through the once guard');
  assert.match(source,/BasePath := GetEnv\('LOCALAPPDATA'\)/,'installer and service must use the same registry and cache root');
 });

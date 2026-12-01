@@ -230,6 +230,14 @@ begin
     Result := ExpandConstant('{localappdata}\Programs\MSSQualityWorkbench');
 end;
 
+procedure ExtractTrustedOnce(Filename: String);
+begin
+  { Reuse the trusted file already extracted from THIS installer. Windows may
+    still hold an executable mapping briefly after a completed helper. }
+  if not FileExists(AddBackslash(ExpandConstant('{tmp}')) + Filename) then
+    ExtractTemporaryFile(Filename);
+end;
+
 function StopOwnRuntime(UseBundledTools: Boolean; var Failure: String): Boolean;
 var
   NodePath, ScriptPath, ShellPath: String;
@@ -241,14 +249,14 @@ begin
   NodePath := ExpandConstant('{app}\runtime\node\node.exe');
   ScriptPath := ExpandConstant('{app}\packaging\portable-launch.mjs');
   if UseBundledTools then begin
-    ExtractTemporaryFile('node.exe');
-    ExtractTemporaryFile('portable-launch.mjs');
-    ExtractTemporaryFile('portable-runtime.mjs');
-    ExtractTemporaryFile('startup-diagnostics.mjs');
-    ExtractTemporaryFile('version.mjs');
-    ExtractTemporaryFile('QualityWorkbench.exe');
-    ExtractTemporaryFile('Microsoft.Web.WebView2.Core.dll');
-    ExtractTemporaryFile('Microsoft.Web.WebView2.WinForms.dll');
+    ExtractTrustedOnce('node.exe');
+    ExtractTrustedOnce('portable-launch.mjs');
+    ExtractTrustedOnce('portable-runtime.mjs');
+    ExtractTrustedOnce('startup-diagnostics.mjs');
+    ExtractTrustedOnce('version.mjs');
+    ExtractTrustedOnce('QualityWorkbench.exe');
+    ExtractTrustedOnce('Microsoft.Web.WebView2.Core.dll');
+    ExtractTrustedOnce('Microsoft.Web.WebView2.WinForms.dll');
     ShellPath := ExpandConstant('{tmp}\QualityWorkbench.exe');
     NodePath := ExpandConstant('{tmp}\node.exe');
     ScriptPath := ExpandConstant('{tmp}\portable-launch.mjs');
@@ -287,10 +295,10 @@ var
   ResultCode: Integer;
   Details: AnsiString;
 begin
-  ExtractTemporaryFile('node.exe');
+  ExtractTrustedOnce('node.exe');
   NodePath := ExpandConstant('{tmp}\node.exe');
   ScriptPath := ExpandConstant('{tmp}\installer-snapshot.mjs');
-  ExtractTemporaryFile('installer-snapshot.mjs');
+  ExtractTrustedOnce('installer-snapshot.mjs');
   DataPath := GetEnv('DEMO_DATA_DIR');
   { Match the service's workspace registry/cache location, including an explicit LOCALAPPDATA. }
   BasePath := GetEnv('LOCALAPPDATA');
