@@ -9,18 +9,21 @@ import {isRawTranscriptSession} from './raw-transcript.mjs';
 import {validateRawResultAssurance,rawTimeRuleIds} from './raw-evidence.mjs';
 import {isProcessedUnknown} from './pending-resolution.mjs';
 import {normalizeCalibratedPolicy,ruleExemption,allRulesExempt,mandatorySampleCount,sampleRank} from './rule-calibration-policy.mjs';
+import {DEFAULT_EFFECTIVE_REVIEW_POLICY,isDefaultEffectivePolicy,normalizeDefaultEffectivePolicy,defaultEffectiveBlockers,defaultEffectiveFinal,hasHumanChanges,defaultEffectiveReasons} from './default-effective-review.mjs';
+export {DEFAULT_EFFECTIVE_REVIEW_POLICY,isDefaultEffectivePolicy,defaultEffectiveBlockers} from './default-effective-review.mjs';
 export const DEFAULT_REVIEW_POLICY=Object.freeze({version:1,enabled:true,confidenceThreshold:0.90,calibrationStatus:'unvalidated'});
 const clone=value=>structuredClone(value);
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function normalizeReviewPolicy(input=DEFAULT_REVIEW_POLICY){
+ if(input?.version===3)return normalizeDefaultEffectivePolicy(input);
  if(input?.version===2)return normalizeCalibratedPolicy(input);
  if(!object(input)||Object.keys(input).some(k=>!['version','enabled','confidenceThreshold','calibrationStatus'].includes(k)))throw new Error('分级审核策略字段无效。');
  const p={...DEFAULT_REVIEW_POLICY,...input};
  if(p.version!==1||typeof p.enabled!=='boolean'||typeof p.confidenceThreshold!=='number'||!Number.isFinite(p.confidenceThreshold)||p.confidenceThreshold<0||p.confidenceThreshold>1||p.calibrationStatus!=='unvalidated')throw new Error('分级审核门槛须为0至1的数值；真实基准尚未标定。');
  return p;
 }
-function enabled(session){return [1,2].includes(session.reviewPolicy?.version)&&session.reviewPolicy.enabled===true;}
+function enabled(session){return [1,2,3].includes(session.reviewPolicy?.version)&&session.reviewPolicy.enabled===true;}
 function deriveRuleDecision(session,policy,{at,runId,basis}){
  const expected=session.expectedRuleIds||[],results=session.aiResults||[],complete=session.aiExecution?.status==='completed'&&expected.length>0&&expected.length===results.length&&new Set(results.map(r=>r.ruleId)).size===expected.length&&expected.every(id=>results.some(r=>r.ruleId===id));
  const ruleDecisions=expected.map(ruleId=>{
@@ -36,6 +39,11 @@ function deriveRuleDecision(session,policy,{at,runId,basis}){
  return{version:2,status,runId:runId||'',decidedAt:at,calibrationStatus:'per-rule',ruleDecisions,reasonCodes:status==='PASS'?[]:['rule_review_required'],reasons:status==='PASS'?[]:['仅达标规则的符合项可免审；抽检项、其他判定和未达标规则仍须人工。']};
 }
 export function deriveAIDecision(session,input,{at=new Date().toISOString(),runId=session.aiExecution?.runId,basis}={}){
+ if(input?.version===3){
+  normalizeReviewPolicy(input);
+  const reasonCodes=defaultEffectiveBlockers(session,{initial:true}),results=session.aiResults||[];
+  return {version:3,status:reasonCodes.length||results.some(r=>r.verdict==='无法判定')?'UNCERTAIN':results.some(r=>r.verdict==='不符合')?'FAIL':'PASS',runId:runId||'',decidedAt:at,calibrationStatus:'not-required',reasonCodes,reasons:reasonCodes.map(code=>defaultEffectiveReasons[code])};
+ }
  if(input?.version===2)return deriveRuleDecision(session,normalizeReviewPolicy(input),{at,runId,basis});
  const policy=normalizeReviewPolicy(input),issues=[],codes=[];let confidence=1;
  const issue=(code,message)=>{if(!codes.includes(code)){codes.push(code);issues.push(message);}};
@@ -78,28 +86,30 @@ export function deriveAIDecision(session,input,{at=new Date().toISOString(),runI
  const status=issues.length?'UNCERTAIN':results.some(r=>r.verdict==='不符合')?'FAIL':'PASS';
  return {version:1,status,runId:runId||'',decidedAt:at,confidence:codes.includes('missing_confidence')?null:confidence,confidenceThreshold:policy.confidenceThreshold,calibrationStatus:policy.calibrationStatus,reasonCodes:codes,reasons:issues};
 }
-export function isAIFinal(session){return Boolean((!hasEcommerceClassification(session)||classificationReviewed(session))&&enabled(session)&&session.aiDecision?.status==='PASS'&&(session.reviewPolicy.version!==2||allRulesExempt(session))&&session.aiExecution?.status==='completed'&&session.aiDecision.runId===session.aiExecution.runId&&!session.review?.returned&&session.review?.status==='待审核'&&!session.review?.notes?.trim()&&!session.review?.history?.length&&!Object.keys(session.review?.drafts||{}).length);}
-export const isFinalSession=session=>session.review?.status==='已确认'||isAIFinal(session);
+export function isAIFinal(session){if(isDefaultEffectivePolicy(session.reviewPolicy))return session.review?.status!=='已确认'&&!hasHumanChanges(session)&&defaultEffectiveFinal(session);return Boolean((!hasEcommerceClassification(session)||classificationReviewed(session))&&enabled(session)&&session.aiDecision?.status==='PASS'&&(session.reviewPolicy.version!==2||allRulesExempt(session))&&session.aiExecution?.status==='completed'&&session.aiDecision.runId===session.aiExecution.runId&&!session.review?.returned&&session.review?.status==='待审核'&&!session.review?.notes?.trim()&&!session.review?.history?.length&&!Object.keys(session.review?.drafts||{}).length);}
+export const isHumanChangedFinal=session=>isDefaultEffectivePolicy(session.reviewPolicy)&&hasHumanChanges(session)&&(session.review?.status==='已确认'||defaultEffectiveFinal(session));
+export const isFinalSession=session=>session.review?.status==='已确认'||isAIFinal(session)||isHumanChangedFinal(session);
+export function finalReviewSource(session){return isHumanChangedFinal(session)?'human_changed':session.review?.status==='已确认'?'human_confirmed':isAIFinal(session)?isDefaultEffectivePolicy(session.reviewPolicy)?'ai_initial_effective':'ai':null;}
 export const isReviewWorkComplete=session=>isFinalSession(session)||isProcessedUnknown(session);
 export function requiresHumanReview(session){
- if(hasEcommerceClassification(session)&&!classificationReviewed(session))return true;
+ if(!isDefaultEffectivePolicy(session.reviewPolicy)&&hasEcommerceClassification(session)&&!classificationReviewed(session))return true;
  if(isReviewWorkComplete(session))return false;
  if(!enabled(session))return true;
  return Boolean(hasCompletedAI(session)||session.review?.returned||session.aiDecision||session.aiExecution?.status==='failed'||Object.keys(session.review?.drafts||{}).length||['已暂存','待补充'].includes(session.review?.status));
 }
 /** Read-only business projection used by all review entry points and displays. */
 export function getReviewPresentation(session,task){
- const human=session.review?.status==='已确认',processedUnknown=isProcessedUnknown(session),aiFinal=isAIFinal(session),inactive=isInactiveTask(task);
+ const human=session.review?.status==='已确认',humanChanged=isHumanChangedFinal(session),processedUnknown=isProcessedUnknown(session),aiFinal=isAIFinal(session),inactive=isInactiveTask(task);
  const aggregate=aggregateRuleId(task?.executionSnapshot||session.executionSnapshot),expected=(session.expectedRuleIds||session.aiResults?.map(r=>r.ruleId)||[]).filter(id=>id!==aggregate),ready=hasCompletedAI(session),fallback=hasRawFallback(session);
  const aiCount=ready?session.aiResults.filter(r=>expected.includes(r.ruleId)).length:0,draftCount=Object.keys(session.review?.drafts||{}).length;
- const needsReview=!inactive&&requiresHumanReview(session),pendingCount=human||processedUnknown||aiFinal?0:expected.filter(id=>!ruleExemption(session,id)&&!session.review?.drafts?.[id]).length;
+ const needsReview=!inactive&&requiresHumanReview(session),pendingCount=human||humanChanged||processedUnknown||aiFinal?0:expected.filter(id=>!ruleExemption(session,id)&&!session.review?.drafts?.[id]).length;
  const returned=Boolean(session.review?.returned),execution=session.aiExecution?.status||'not_run';
- const kind=human?'human':processedUnknown?'processed-unknown':aiFinal?'ai-final':returned?'returned':aiCount?'pending-ai':draftCount?'pending-draft':fallback||execution==='failed'?'pending-manual':needsReview?'pending-manual':'waiting';
- return {kind,aiCount,draftCount,pendingCount,needsReview,aiFinal,human,processedUnknown,returned,execution,inactive,lifecycle:isVoidedTask(task)?'voided':inactive?'archived':'active',ready:aiCount>0||draftCount>0||fallback,initialPending:needsReview&&aiCount>0};
+ const kind=humanChanged?'human-changed':human?'human':processedUnknown?'processed-unknown':aiFinal?'ai-final':returned?'returned':aiCount?'pending-ai':draftCount?'pending-draft':fallback||execution==='failed'?'pending-manual':needsReview?'pending-manual':'waiting';
+ return {kind,aiCount,draftCount,pendingCount,needsReview,aiFinal,human,humanChanged,processedUnknown,returned,execution,inactive,lifecycle:isVoidedTask(task)?'voided':inactive?'archived':'active',ready:aiCount>0||draftCount>0||fallback,initialPending:needsReview&&aiCount>0};
 }
 export function getReviewRouting(session){
  const aiFinal=isAIFinal(session),human=session.review?.status==='已确认';
- return {status:enabled(session)?session.aiDecision?.status||(hasCompletedAI(session)||session.aiExecution?.status==='failed'?'UNCERTAIN':'NOT_RUN'):'LEGACY',aiFinal,needsReview:requiresHumanReview(session),...(isProcessedUnknown(session)?{processedUnknown:true}:{}),resultSource:human?'human':aiFinal?'ai':null,returned:Boolean(session.review?.returned),reasons:clone(session.aiDecision?.reasons||[])};
+ return {status:enabled(session)?session.aiDecision?.status||(hasCompletedAI(session)||session.aiExecution?.status==='failed'?'UNCERTAIN':'NOT_RUN'):'LEGACY',aiFinal,needsReview:requiresHumanReview(session),...(isProcessedUnknown(session)?{processedUnknown:true}:{}),resultSource:isDefaultEffectivePolicy(session.reviewPolicy)?finalReviewSource(session):human?'human':aiFinal?'ai':null,returned:Boolean(session.review?.returned),reasons:isDefaultEffectivePolicy(session.reviewPolicy)?defaultEffectiveBlockers(session).map(code=>defaultEffectiveReasons[code]):clone(session.aiDecision?.reasons||[])};
 }
 export function reviewQueueBreakdown(state){
  const byTask=(state.tasks||[]).map(task=>{const items=(state.sessions||[]).filter(s=>s.taskId===task.id&&getReviewPresentation(s,task).needsReview);return {taskId:task.id,name:task.name,scene:task.scene||items[0]?.scene||'',count:items.length,fail:items.filter(s=>s.aiDecision?.status==='FAIL'&&!s.review?.returned).length,uncertain:items.filter(s=>s.aiDecision?.status==='UNCERTAIN'&&!s.review?.returned).length,returned:items.filter(s=>s.review?.returned).length};}).filter(t=>t.count);
@@ -114,7 +124,7 @@ export function returnToHumanReview(state,{sessionIds,taskId,ruleIds,candidateSe
  if(candidateSessionIds!==undefined&&(!Array.isArray(candidateSessionIds)||!candidateSessionIds.length||candidateSessionIds.some(id=>typeof id!=='string'||!id)))throw new Error('请选择要退回的会话。');
  if(!sessionIds?.length&&!taskId)throw new Error('请选择退回范围。');
  if(ruleIds!==undefined&&(!Array.isArray(ruleIds)||!ruleIds.length||ruleIds.some(id=>typeof id!=='string'||!id)))throw new Error('请选择规则范围。');
- const next=clone(state),selected=next.sessions.filter(s=>(!candidateSessionIds||candidateSessionIds.includes(s.id))&&(!sessionIds||sessionIds.includes(s.id))&&(!taskId||s.taskId===taskId)&&(!ruleIds||ruleIds.some(id=>s.expectedRuleIds?.includes(id)))&&(isAIFinal(s)||(s.review?.returned&&s.aiDecision?.status==='PASS'&&s.review.status!=='已确认')));
+ const next=clone(state),selected=next.sessions.filter(s=>(!candidateSessionIds||candidateSessionIds.includes(s.id))&&(!sessionIds||sessionIds.includes(s.id))&&(!taskId||s.taskId===taskId)&&(!ruleIds||ruleIds.some(id=>s.expectedRuleIds?.includes(id)))&&(isAIFinal(s)||(s.review?.returned&&(s.aiDecision?.version===3||s.aiDecision?.status==='PASS')&&s.review.status!=='已确认')));
  if(!selected.length)throw new Error('所选范围没有可退回的AI终判PASS记录。');
  for(const session of selected){
   if(session.review.returned&&session.review.returned.reason===reason.trim())continue;

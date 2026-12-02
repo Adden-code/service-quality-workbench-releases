@@ -41,7 +41,7 @@ export function validateTriageSession(session,task){
  }
  if(session.aiDecisionHistory!==undefined){
   if(!Array.isArray(session.aiDecisionHistory)||session.aiDecisionHistory.length>10000)fail('AI判定审计历史无效。');
-  for(const d of session.aiDecisionHistory){const run=[task.aiRun,...(task.aiRunHistory||[])].find(r=>r?.id===d?.runId);if(!object(d)||![1,2].includes(d.version)||!['UNCERTAIN','FAIL'].includes(d.status)||!run||!time(d.decidedAt)||!Array.isArray(d.reasonCodes)||!Array.isArray(d.reasons)||d.reasonCodes.some(c=>typeof c!=='string')||d.reasons.some(c=>typeof c!=='string'))fail('历史AI不确定判定须保留有效原运行及诊断。');}
+  for(const d of session.aiDecisionHistory){const run=[task.aiRun,...(task.aiRunHistory||[])].find(r=>r?.id===d?.runId);if(!object(d)||![1,2,3].includes(d.version)||!['UNCERTAIN','FAIL'].includes(d.status)||!run||!time(d.decidedAt)||!Array.isArray(d.reasonCodes)||!Array.isArray(d.reasons)||d.reasonCodes.some(c=>typeof c!=='string')||d.reasons.some(c=>typeof c!=='string'))fail('历史AI不确定判定须保留有效原运行及诊断。');}
  }
  if(session.aiDecision!==undefined){
   const d=session.aiDecision;if(!task.reviewPolicy?.enabled||!object(d)||!time(d.decidedAt)||!session.aiExecution||session.aiExecution.status==='running'||d.runId!==session.aiExecution.runId)fail('AI终判须关联有效冻结策略及本次执行。');
@@ -49,7 +49,7 @@ export function validateTriageSession(session,task){
  }
  const r=session.review;
  if(r.returned!==undefined||r.returnHistory!==undefined){
-  if(!session.aiDecision||session.aiDecision.status!=='PASS'||!Array.isArray(r.returnHistory)||!r.returnHistory.length||!equal(r.returned,r.returnHistory.at(-1)))fail('退回人工必须保留原AI终判及追加记录。');
+  if(!session.aiDecision||(session.aiDecision.version!==3&&session.aiDecision.status!=='PASS')||!Array.isArray(r.returnHistory)||!r.returnHistory.length||!equal(r.returned,r.returnHistory.at(-1)))fail('退回人工必须保留原AI终判及追加记录。');
   for(const h of r.returnHistory){if(!object(h)||Object.keys(h).some(k=>!['at','reviewer','reason','runId','scope','ruleIds'].includes(k))||!time(h.at)||typeof h.reviewer!=='string'||!h.reviewer.trim()||h.reviewer.length>80||typeof h.reason!=='string'||!h.reason.trim()||h.reason.length>2000||h.runId!==session.aiDecision.runId||!['session','task','rule'].includes(h.scope)||(h.ruleIds!==undefined&&(!Array.isArray(h.ruleIds)||!h.ruleIds.length||h.ruleIds.some(id=>!session.expectedRuleIds.includes(id)))))fail('退回人工的原因、操作人或范围记录无效。');}
  }
 }

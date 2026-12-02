@@ -1,4 +1,10 @@
 export const TRIAGE_EN=Object.freeze({
+  '默认生效审核策略格式无效。':'The default-effective review policy is invalid.',
+  '评价归类失败或待人工复核。':'Classification failed or requires human review.',
+  '归类已修改，操作步骤结构须重新人工点选。':'Classification changed; explicitly select the reply structure verdict again.',
+  'AI输出修复或语种校验要求人工复核。':'AI output repair or language verification requires human review.',
+  '人工标记为待补充。':'A reviewer marked this record as awaiting information.',
+  '已标记可疑退回。':'Flagged as suspicious and returned for review.',
   '已选 {0}/{1} 项':'Selected {0}/{1} checks',
   '全选':'Select all','清空':'Clear',
   '分级审核（内测）':'Review routing (pilot)',

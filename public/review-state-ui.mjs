@@ -1,12 +1,13 @@
-import {getReviewPresentation} from './ai-triage.mjs';
+import {getReviewPresentation,isDefaultEffectivePolicy} from './ai-triage.mjs';
 import {getLocale} from './i18n.mjs';
 import {e} from './ui.mjs';
 const L=(zh,en)=>getLocale()==='en'?en:zh;
 export function reviewSessionLabel(session,task){
  const p=getReviewPresentation(session,task),count=p.pendingCount;
+ if(p.humanChanged)return L('人工改判','Human changed');
  if(p.human)return L('人工已确认','Human confirmed');
  if(p.processedUnknown)return L('已处理，结论仍无法判定','Processed, still undetermined');
- if(p.aiFinal)return L('AI终判免审','AI final · exempt');
+ if(p.aiFinal)return isDefaultEffectivePolicy(session.reviewPolicy)?L('AI初判生效（未确认）','AI initial effective (unconfirmed)'):L('AI终判免审','AI final · exempt');
  if(p.returned)return L(`已退回人工 · 待确认 ${count} 项`,`Returned · ${count} checks pending`);
  if(session.review?.status==='待补充')return L(`待补充 · 待确认 ${count} 项`,`Awaiting information · ${count} checks pending`);
  if(p.draftCount&&count===0)return L('草稿已齐，待提交确认','Drafts ready · submit to confirm');

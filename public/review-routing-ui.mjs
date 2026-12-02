@@ -5,10 +5,20 @@ import {html as uiHtml,uiLiteral,t as uiT} from './i18n.mjs';
 import {d as businessText,ruleDisplayName} from './content-translation-ui.mjs';
 import {e,icon,badge,dateTime} from './ui.mjs';
 import {getSessionRules} from './task-basis.mjs';
-import {getReviewPresentation,DEFAULT_REVIEW_POLICY,normalizeReviewPolicy,getReviewRouting,isAIFinal,returnToHumanReview} from './ai-triage.mjs';
+import {getReviewPresentation,DEFAULT_REVIEW_POLICY,DEFAULT_EFFECTIVE_REVIEW_POLICY,normalizeReviewPolicy,getReviewRouting,isAIFinal,isDefaultEffectivePolicy,returnToHumanReview} from './ai-triage.mjs';
+const L=(zh,en)=>getLocale()==='en'?en:zh;
+export const defaultEffectivePolicyDescription=()=>L('看过没改，即采用AI初判；人工改选即时生效，确认是可选操作。归类失败或待复核、需人工核对的修复、证据未核验及行失败仍须处理。AI初判生效不作为人工金标准，不要求先完成规则标定或PASS抽检。','Unchanged AI judgments take effect by default. Human changes take effect immediately; confirmation is optional. Failed or uncertain classification, repairs requiring review, unverified evidence and failed rows still require attention. Effective AI judgments are not human gold labels; calibration and PASS sampling are not prerequisites.');
 
 const thresholdLabel=session=>Number(session.aiDecision?.confidenceThreshold??session.reviewPolicy?.confidenceThreshold??0.90).toFixed(2);
-export function triagePolicyFields(policy=DEFAULT_REVIEW_POLICY){
+export function triagePolicyFields(policy=DEFAULT_REVIEW_POLICY,{allowDefaultEffective=false}={}){
+ if(allowDefaultEffective||policy?.version===3){
+  const mode=policy?.version===3?'default-effective':policy.enabled===false?'manual':policy.version===2?'rule-calibrated':'confidence';
+  const choices=[['default-effective',L('AI初判默认生效（本次默认）','AI judgments effective by default')],['manual',L('人工确认制','Human confirmation required')],['rule-calibrated',L('规则标定与抽检免审','Calibrated rule exemptions and sampling')],['confidence',L('置信度门槛（旧模式）','Confidence threshold (legacy)')]];
+  const selector=`<div class="field-group"><label class="field-label" for="triage-mode">${L('审核模式','Review policy')}</label><select class="field" id="triage-mode">${choices.map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${e(label)}</option>`).join('')}</select></div>`;
+  if(mode==='default-effective')return selector+`<p class="hint" data-default-effective-policy>${e(defaultEffectivePolicyDescription())}</p>`;
+  if(mode==='manual')return selector+`<p class="hint">${L('AI初判须经人工确认才计入最终统计；本策略只影响新建批次。','AI judgments enter final statistics after human confirmation. This selection affects only the new batch.')}</p>`;
+  return selector+triagePolicyFields(policy).replace(/^.*?<\/select><\/div>/,'');
+ }
  const mode=policy?.version===2?'rule-calibrated':'confidence',selector=uiHtml`<div class="field-group"><label class="field-label" for="triage-mode">审核模式（二选一）</label><select class="field" id="triage-mode"><option value="rule-calibrated" ${mode==='rule-calibrated'?'selected':''}>规则级标定（默认）</option><option value="confidence" ${mode==='confidence'?'selected':''}>置信度门槛（旧模式）</option></select></div>`;
  if(policy?.version===2)return selector+uiHtml`<fieldset class="triage-policy-fields"><legend>规则级免审</legend><label class="check-label"><input id="triage-rule-enabled" type="checkbox" ${policy.enabled?'checked':''}>启用已标定规则的符合免审</label><p class="hint">独立验证不少于30对且一致率≥80%的规则才可启用；未达标规则、非符合项及强制抽检项由人工审核。已启用标定随新任务冻结，运行时核对模型指纹。旧任务策略不变。</p><p class="hint">免审候选每规则每批5%强制抽检，至少5条（不足5条全检），人工核验错误率超过20%自动停用并回溯补审。模型自评置信度不再作为本模式的免审门槛。</p></fieldset>`;
   const value={...DEFAULT_REVIEW_POLICY,...policy};
@@ -16,6 +26,8 @@ export function triagePolicyFields(policy=DEFAULT_REVIEW_POLICY){
 }
 export function readTriagePolicy(root=globalThis.document,fallback=DEFAULT_REVIEW_POLICY){
  const selectedMode=root?.querySelector('#triage-mode')?.value;
+ if(selectedMode==='default-effective')return normalizeReviewPolicy(DEFAULT_EFFECTIVE_REVIEW_POLICY);
+ if(selectedMode==='manual')return normalizeReviewPolicy({...DEFAULT_REVIEW_POLICY,enabled:false});
  const ruleEnabled=root?.querySelector('#triage-rule-enabled');if(selectedMode==='rule-calibrated'||selectedMode!=='confidence'&&typeof ruleEnabled?.checked==='boolean')return normalizeReviewPolicy({version:2,mode:'rule-calibrated',enabled:ruleEnabled?Boolean(ruleEnabled.checked):fallback.enabled!==false,calibrationStatus:'per-rule',rules:[]});
   const enabled=root?.querySelector('#triage-enabled'),threshold=root?.querySelector('#triage-threshold');
   if(!enabled&&!threshold)return normalizeReviewPolicy(selectedMode==='confidence'?DEFAULT_REVIEW_POLICY:fallback||DEFAULT_REVIEW_POLICY);
@@ -30,12 +42,14 @@ export function reviewNavigationBadge(summary){
 
 export function reviewRoutingSummary(session){
   const routing=getReviewRouting(session);if(routing.status==='LEGACY')return '';
+  if(isDefaultEffectivePolicy(session.reviewPolicy))return `<div class="review-routing-summary ${routing.resultSource?'ai-final':'needs-review'}" data-review-routing="${e(routing.status)}">${badge(reviewSessionLabel(session),routing.resultSource?'success':'warning')}<p>${e(defaultEffectivePolicyDescription())}</p>${routing.reasons.length?`<ul>${routing.reasons.map(reason=>`<li>${e(uiT(reason))}</li>`).join('')}</ul>`:''}</div>`;
   const label=reviewSessionLabel(session);
   const returned=session.review?.returned;
   return uiHtml`<div class="review-routing-summary ${routing.aiFinal?'ai-final':routing.needsReview?'needs-review':''}" data-review-routing="${e(routing.status)}"><div>${badge(label,routing.resultSource?'success':routing.needsReview?'warning':'muted')}${routing.aiFinal?uiHtml`<button class="text-btn" data-act="review-return" data-id="${e(session.id)}">标记可疑 → 退回人工</button>`:''}</div>${routing.resultSource==='human'?uiLiteral('<p>人工确认结果为最终结论；AI原判与操作历史保留。</p>'):session.aiDecision?uiHtml`<p>${routing.aiFinal&&session.reviewPolicy?.version===2?uiT('本会话全部规则均为有效规则级免审，原判定与抽检分配留痕。'):routing.aiFinal?uiT('AI终判依据：全部适用项通过，置信度达到门槛，原文引文和规则一致性检查通过。'):uiT('AI原判保留；人工核对后另行确认最终结果。')}</p><p>${session.reviewPolicy?.version===2?uiT('规则独立验证≥30对、一致率≥80%；仅符合项免审。')+' '+samplingDescription(session.reviewPolicy,getLocale()==='en'):uiT('当前门槛 {0}（内测启用，尚未用真实业务基准标定）。',{0:thresholdLabel(session)})}${typeof session.aiDecision.confidence==='number'?uiT(' 最低项目置信度 {0}。',{0:session.aiDecision.confidence.toFixed(2)}):''}</p>${routing.reasons.length?uiHtml`<ul>${routing.reasons.map(reason=>uiHtml`<li>${e(uiT(reason))}</li>`).join('')}</ul>`:''}`:getReviewPresentation(session).aiCount?uiHtml`<p>已保存的AI初判可逐项审核；人工确认后形成最终结果。</p>`:uiLiteral('<p>未执行的记录不计为审核完成。可从全部记录开始独立人工检查。</p>')}${returned?uiHtml`<p class="returned-review-note"><strong>退回原因</strong> ${e(returned.reason)}<br>${e(returned.reviewer)} · ${dateTime(returned.at)}</p>`:''}</div>`;
 }
 
 export function aiFinalFooter(session,ui){
+  if(isDefaultEffectivePolicy(session.reviewPolicy))return `<div class="results-footer ai-final-footer"><div class="human-status"><strong>${L('最终结果来源','Final result source')}</strong>${badge(L('AI初判生效（未确认）','AI initial effective (unconfirmed)'),'success')}</div><div class="human-caption">${L('未改项直接生效；可随时改选并留痕。','Unchanged judgments are effective. Human edits remain available and audited.')}</div><div class="review-dock"><button class="btn" data-act="edit-result" data-rule="${e(ui.openRules?.at(-1)||session.expectedRuleIds?.[0]||'')}">${L('人工修改','Edit judgment')}</button><button class="btn" data-act="confirm-review">${L('人工确认（可选）','Confirm (optional)')}</button><button class="btn primary" data-act="${ui.reviewScopeComplete?'show-completion':'next-session'}">${L('继续','Continue')}${icon('arrow',14)}</button></div></div>`;
   return uiHtml`<div class="results-footer ai-final-footer"><div class="human-status"><strong>最终结果来源</strong>${badge('已由AI判定','success')}</div><div class="human-caption">${session.reviewPolicy?.version===2?uiT('AI规则免审 · 已绑定独立验证标定'):uiT('AI通过 · 门槛 {0} · 内测未标定',{0:thresholdLabel(session)})}</div><div class="review-dock"><button class="btn" data-act="review-return" data-id="${e(session.id)}">标记可疑 → 退回人工</button><button class="btn primary" data-act="${ui.reviewScopeComplete?'show-completion':'next-session'}">${ui.reviewScopeComplete?uiT('查看审核汇总'):uiT('继续待审核')}${icon('arrow',14)}</button></div></div>`;
 }
 export function batchReturnControl(state,ui){

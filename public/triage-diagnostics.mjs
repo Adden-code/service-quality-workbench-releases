@@ -1,4 +1,4 @@
-import {isAIFinal} from './ai-triage.mjs';
+import {isAIFinal,isFinalSession,isDefaultEffectivePolicy,defaultEffectiveBlockers} from './ai-triage.mjs';
 import {isVoidedTask} from './task-lifecycle.mjs';
 import {html as h,t} from './i18n.mjs';
 import {e,icon} from './ui.mjs';
@@ -8,7 +8,8 @@ export function buildTriageDiagnostics(state,{taskId=''}={}){
  const sessions=(state.sessions||[]).filter(s=>taskMap.has(s.taskId));
  const counts=new Map();let eligible=0,onlyConfidence=0;
  for(const session of sessions){
-  if(isAIFinal(session)){eligible++;continue;}
+  if(isAIFinal(session)||isDefaultEffectivePolicy(session.reviewPolicy)&&isFinalSession(session)){eligible++;continue;}
+  if(isDefaultEffectivePolicy(session.reviewPolicy)){for(const code of defaultEffectiveBlockers(session))counts.set(code,(counts.get(code)||0)+1);continue;}
   const reasons=new Set(session.aiDecision?.reasonCodes||[]);
   for(const entry of session.aiDecision?.ruleDecisions||[]){if(entry.status==='sample')reasons.add('mandatory_sample');for(const code of entry.reasonCodes||[])reasons.add(code);}
   // Program-enforced timing unknowns are recorded on the saved result. A valid

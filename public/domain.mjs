@@ -1,12 +1,13 @@
 import {normalizeEcReportMetadata} from './ec-report-metadata.mjs';
 import {hasCompletedAI,hasRawFallback} from './session-result-availability.mjs';
 import {newImportLineage,isRepeatedImport} from './import-lineage.mjs';
-import {requiresEcommerceClassification,classificationReviewed,classificationNeedsJudgment} from './ecommerce-classification-review.mjs';
+import {requiresEcommerceClassification,classificationReviewed,classificationNeedsJudgment,classificationReselectionGuidance} from './ecommerce-classification-review.mjs';
 import {ruleExemption,calibratedReviewPolicy} from './rule-calibration-policy.mjs';
 import {freezeSceneExecution,latestSceneConfiguration} from './scene-configuration.mjs';
 import {usableTaskState,isVoidedTask,isInactiveTask,assertTaskWritable} from './task-lifecycle.mjs';
 import {normalizeExecutionSettings} from './execution-settings.mjs';
-import {normalizeReviewPolicy,isAIFinal,isFinalSession,isReviewWorkComplete,requiresHumanReview} from './ai-triage.mjs';
+import {normalizeReviewPolicy,isAIFinal,isFinalSession,isReviewWorkComplete,requiresHumanReview,isDefaultEffectivePolicy,isHumanChangedFinal,finalReviewSource,DEFAULT_EFFECTIVE_REVIEW_POLICY} from './ai-triage.mjs';
+import {classificationBlocksDefault} from './default-effective-review.mjs';
 import {isProcessedUnknown} from './pending-resolution.mjs';
 import {validateCleaningReportSnapshot} from './conversation-cleaning.mjs';
 // 演示材料与业务任务的纯状态变换；不调用模型、网络或浏览器存储。
@@ -289,7 +290,7 @@ const operationTime=(state,item,now)=>manual(state,item)?actualTime(now??new Dat
 const activity = (state, item, action, now) => {
   state.activity.unshift({ id: nextId(state.activity,'ACT-'), sessionId: item.id, taskId: item.taskId, action, at: now, reviewer: item.review.reviewer });
 };
-const refreshTask = (state, taskId) => {
+export const refreshTask = (state, taskId) => {
   const task = getTask(state, taskId);
   const sessions = state.sessions.filter(session => session.taskId === taskId);
   if(task.mode==='manual'){
@@ -318,7 +319,7 @@ export function getSessionResults(session) {
   const expected=session.expectedRuleIds||session.aiResults.map(result=>result.ruleId);
   return expected.map(ruleId => {
     const fallback=hasRawFallback(session),result=(hasCompletedAI(session)||fallback?session.aiResults.find(result=>result.ruleId===ruleId):null)||{ruleId,verdict:null,reason:'',evidence:[],referenceIds:[]};
-    const humanFinal=ownDraft(session,ruleId),final=humanFinal||(ruleExemption(session,ruleId)?{...clone(result),source:'AI规则免审'}:isAIFinal(session)?{...clone(result),source:'AI终判'}:null);
+    const humanFinal=ownDraft(session,ruleId),final=humanFinal||(ruleExemption(session,ruleId)?{...clone(result),source:'AI规则免审'}:isAIFinal(session)||isHumanChangedFinal(session)?{...clone(result),source:isDefaultEffectivePolicy(session.reviewPolicy)?'AI初判生效（未确认）':'AI终判'}:null);
     const hasAI=VERDICTS.includes(result.verdict);
     return { ...clone(result), executionStatus:fallback?'执行失败':hasAI?'已执行':'未执行',final: clone(final),reviewed:Boolean(humanFinal),ruleExempt:Boolean(ruleExemption(session,ruleId)),...(isAIFinal(session)?{aiFinal:true}:{}),changed: Boolean(hasAI&&humanFinal && humanFinal.verdict !== result.verdict) };
   });
@@ -398,7 +399,7 @@ export function acceptAI(state, sessionId, now) {
 }
 
 export function confirmReview(state, sessionId, now) {
-  const classified=getSession(state,sessionId);if(requiresEcommerceClassification(classified)&&!classificationReviewed(classified))throw new Error('请先在回复时效项中保存评价分类人工复核。');if(['EC-TIME','EC-STEPS','EC-TARGET'].some(id=>classificationNeedsJudgment(classified,id)))throw new Error(classificationNeedsJudgment(classified,'EC-TARGET')?'评价分类涉及无效评价变更，请重新记录针对性及其他受影响项目的人工判断。':'评价分类已改判，请重新记录时效与回复结构的人工判断。');
+  const classified=getSession(state,sessionId);if(isDefaultEffectivePolicy(classified.reviewPolicy)?classificationBlocksDefault(classified):requiresEcommerceClassification(classified)&&!classificationReviewed(classified))throw new Error('请先在回复时效项中保存评价分类人工复核。');if(classified.expectedRuleIds?.some(id=>classificationNeedsJudgment(classified,id)))throw new Error(classificationReselectionGuidance());
   const existing = getSession(state, sessionId);
   assertReviewAvailable(state,existing);
   if(isUnrepliedSession(state,existing))throw new Error('未回复须使用独立的未回复事实确认，不作为质量通过或不通过。');
@@ -522,11 +523,14 @@ export function createImportedTask(state,{name,fileName,sessions,source,basisSna
   }
   if(scenes.size!==1)throw new Error('混合场景请分批导入。');
   const scene=[...scenes][0],frozenScenario=freezeScenario(state,scene);
+  // The new business convention applies only to new e-commerce imports.
+  // Explicit policies and every pre-existing frozen task are preserved.
+  if(sessions.every(session=>session.ecommerce))reviewPolicy??=clone(DEFAULT_EFFECTIVE_REVIEW_POLICY);
   const systemEcommerce=sessions.every(session=>session.ecommerce?.systemSource);
   if(ecReportMetadata!==undefined&&!systemEcommerce)throw new Error('批次报告信息仅适用于业务系统23列电商来源。');
   const frozenEcReportMetadata=systemEcommerce?normalizeEcReportMetadata(ecReportMetadata):undefined;
   const executionSnapshot=freezeSceneExecution(state,scene,{basis:basisSnapshot,overrides:sceneRuntime,overrideReason:sceneOverrideReason,expectedVersion:sceneConfigurationVersion,ecReportMetadata:frozenEcReportMetadata});
-  if(executionSnapshot){const values=executionSnapshot.runtime.values;if(rawOptions)rawOptions.productDefault=values.productDefault;reviewPolicy=values.reviewMode==='rule-calibrated'?{version:2,mode:'rule-calibrated',enabled:reviewPolicy?.enabled!==false,calibrationStatus:'per-rule',rules:[]}:{version:1,enabled:reviewPolicy?.enabled!==false,confidenceThreshold:values.legacyConfidenceThreshold,calibrationStatus:'unvalidated'};}
+  if(executionSnapshot){const values=executionSnapshot.runtime.values;if(rawOptions)rawOptions.productDefault=values.productDefault;if(!sessions.every(session=>session.ecommerce)&&reviewPolicy?.version!==3)reviewPolicy=values.reviewMode==='rule-calibrated'?{version:2,mode:'rule-calibrated',enabled:reviewPolicy?.enabled!==false,calibrationStatus:'per-rule',rules:[]}:{version:1,enabled:reviewPolicy?.enabled!==false,confidenceThreshold:values.legacyConfidenceThreshold,calibrationStatus:'unvalidated'};}
   if(scenarioSnapshot!==undefined&&(!scenarioForTask({scene,scenarioSnapshot})||!sameScenarioConfig(scenarioSnapshot,frozenScenario)))throw new Error('提交的场景快照与当前注册配置不一致。');
   const capabilityErrors=checkScenarioCapabilities(frozenScenario,basisSnapshot.rules);if(capabilityErrors.length)throw new Error(capabilityErrors.join(' '));
   if(importMappingSnapshot!==undefined){
@@ -748,7 +752,7 @@ export function getDashboard(state, options = {}) {
       const count=ruleCounts.find(rule=>rule.ruleId===failure.ruleId);if(count)count.count++;
       const category=distribution.find(item=>item.label===sessionRule?.category);if(category)category.count++;
     }
-    const finalAt=item.review.completedAt||(isAIFinal(item)?item.aiDecision.decidedAt:null);
+    const finalAt=item.review.completedAt||(isHumanChangedFinal(item)?item.review.history?.at(-1)?.at||item.review.classification?.at:null)||(isAIFinal(item)?item.aiDecision.decidedAt:null);
     const completedDate = finalAt?beijingDay(finalAt):null;
     if (completedDate) {
       addTrend(completedDate);
@@ -760,7 +764,8 @@ export function getDashboard(state, options = {}) {
   const aiProcessed = sessions.filter(item => hasCompletedAI(item)&&(getTask(state,item.taskId).mode==='manual'||getTask(state,item.taskId).progress===100)&&item.aiResults.length===getSessionRules(state,item).length).length;
   const aiReviewed=qualityReviewed.filter(hasCompletedAI).length;
   return {
-    totalSessions: sessions.length, unknownDateCount, aiProcessed, aiProcessedCount:aiProcessed, reviewedCount: reviewed.length, pendingCount: sessions.filter(row=>!isInactiveTask(state.tasks.find(t=>t.id===row.taskId))&&requiresHumanReview(row)).length,processedUnknownCount:sessions.filter(isProcessedUnknown).length,workCompletedCount:sessions.filter(isReviewWorkComplete).length,aiFinalCount:sessions.filter(isAIFinal).length,humanConfirmedCount:sessions.filter(s=>s.review.status==='已确认').length,unprocessedCount:sessions.filter(s=>s.reviewPolicy?.enabled&&!s.aiDecision&&!hasCompletedAI(s)&&s.aiExecution?.status!=='failed'&&!isReviewWorkComplete(s)).length,
+    totalSessions: sessions.length, unknownDateCount, aiProcessed, aiProcessedCount:aiProcessed, reviewedCount: reviewed.length, pendingCount: sessions.filter(row=>!isInactiveTask(state.tasks.find(t=>t.id===row.taskId))&&requiresHumanReview(row)).length,processedUnknownCount:sessions.filter(isProcessedUnknown).length,workCompletedCount:sessions.filter(isReviewWorkComplete).length,aiFinalCount:sessions.filter(isAIFinal).length,humanConfirmedCount:sessions.filter(s=>finalReviewSource(s)==='human_confirmed').length,unprocessedCount:sessions.filter(s=>s.reviewPolicy?.enabled&&!s.aiDecision&&!hasCompletedAI(s)&&s.aiExecution?.status!=='failed'&&!isReviewWorkComplete(s)).length,
+    humanChangedCount:sessions.filter(isHumanChangedFinal).length,aiInitialEffectiveCount:sessions.filter(s=>finalReviewSource(s)==='ai_initial_effective').length,
     unrepliedCount:unreplied.length,confirmedUnrepliedCount:reviewed.filter(item=>isUnrepliedSession(state,item)&&getReviewDisposition(item)==='unreplied').length,qualityReviewedCount:qualityReviewed.length,
     problemSessions, issueCount, passCount, undeterminedCount, determinateReviewedCount:qualityReviewed.length-undeterminedCount, passRate: percentage(passCount, qualityReviewed.length), reviewRate: percentage(reviewed.length, sessions.length),
     changedCount, changeRate: percentage(changedCount, aiReviewed), unknownCount,

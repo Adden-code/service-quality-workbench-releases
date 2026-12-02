@@ -1,3 +1,4 @@
+import {defaultEffectivePolicyDescription} from './review-routing-ui.mjs';
 import {capabilityPauseSummary,capabilityHelpActions} from './task-diagnostics.mjs';
 import {samplingDescription} from './rule-calibration-policy.mjs';
 import {html as uiHtml,uiLiteral,t as uiT,getLocale} from './i18n.mjs';
@@ -74,6 +75,7 @@ export function cleaningReportSummary(task){
 
 export function taskReviewPolicySummary(task){
   const policy=task.reviewPolicy;if(!policy)return '';
+  if(policy.version===3)return `<div class="task-review-policy"><h3>${getLocale()==='en'?'AI judgments effective by default':'AI初判默认生效'}</h3><p>${e(defaultEffectivePolicyDescription())}</p></div>`;
   if(policy.version===2)return uiHtml`<div class="task-review-policy"><h3>本任务分级审核策略</h3><p>${uiT(policy.enabled?'规则级免审已启用':'规则级免审未启用')}</p><p>${uiT('已冻结 {0} 条达标规则；其余规则仍须人工。',{0:policy.rules.length})}</p><p>独立验证≥30对、一致率≥80%；仅符合项可免审，${samplingDescription(policy,getLocale()==='en')}强制抽检，错误率>20%停用并回溯。</p><button class="text-btn" data-act="calibration-open">规则级标定与免审</button></div>`;
   return uiHtml`<div class="task-review-policy"><h3>本任务分级审核策略</h3><p>${uiT(policy.enabled?'已启用AI通过免审':'未启用AI通过免审，采用人工确认')}</p><p>${uiT('保存门槛 {0}；尚未用真实业务基准标定。',{0:Number(policy.confidenceThreshold).toFixed(2)})}</p><p class="hint">AI通过免审仅在策略启用且证据与一致性检查通过时生效；不通过、证据不足和可疑记录进入人工。</p></div>`;
 }
