@@ -10,6 +10,7 @@ export const UI_EXTRA_EN=Object.freeze({
 
   '本周/本月按工作台导入、质检或审核的实际操作日期筛选，同一会话在所选范围只计一次；全部不按日期或质检状态过滤。趋势按纳入会话的审核完成日期汇总，AI终判沿用终判日期；会话原始时间不用于统计筛选。':'Week/month includes conversations with an import, inspection or review operation in the workbench during the period, counting each conversation once. All applies no date or inspection-status filter. Trends group included conversations by review completion date, or the AI final decision date for AI-final results. Source conversation times do not determine the statistical scope.',
   "批次报告信息":"Batch report details",
+  "抽检周期按系统质检时间自动显示周次（如 W47），无需填写。":"The sampling period is filled automatically from the system inspection time (for example, W47).",
   "抽检周期（选填）":"Sampling period (optional)",
   "例如：2026-11 第一周":"For example: first week of November 2026",
   "按业务批次填写；留空显示“未提供”，不以报告生成时间替代。":"Enter the business sampling period. If blank, reports show Not provided; generation time is not a substitute.",

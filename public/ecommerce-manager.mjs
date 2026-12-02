@@ -145,7 +145,7 @@ export function createEcommerceManager(ctx) {
         if(ctx.getSceneConfig?.())d.sceneRuntime=readSceneRuntime(globalThis.document.getElementById('overlay-root'),ctx.getSceneConfig(),d.sceneRuntime);
         d.reviewPolicy=readTriagePolicy(globalThis.document?.getElementById?.('overlay-root')||globalThis.document,d.reviewPolicy);
         d.loading = true; d.busy = 'create'; d.error = ''; render();
-        const ecReportMetadata=d.parsed.sessions.every(session=>session.ecommerce?.systemSource)?normalizeEcReportMetadata({samplingPeriod:d.samplingPeriod??'',reportRegion:d.reportRegion??''}):undefined;
+        const ecReportMetadata=d.parsed.sessions.every(session=>session.ecommerce?.systemSource)?normalizeEcReportMetadata({reportRegion:d.reportRegion??''}):undefined;
         await ctx.createTask({ecReportMetadata, file: d.file, parsed: d.parsed, name: d.name.trim(), reviewer: d.reviewer.trim(), thresholdHours: d.thresholdHours||THRESHOLD,executionSettings, basisVersion:d.basisVersion, owner: d });
       }
     } catch (error) {
@@ -159,9 +159,9 @@ export function createEcommerceManager(ctx) {
   }
   function input(event) {
     const d = current(), target = event?.target, id = target?.id;
-    if (d?.type !== 'ecommerce-import' || !['ec-name', 'ec-reviewer','ec-sampling-period','ec-report-region'].includes(id)) return false;
+    if (d?.type !== 'ecommerce-import' || !['ec-name', 'ec-reviewer','ec-report-region'].includes(id)) return false;
     if (d.busy === 'create' || d.busy === 'sample' || recoveryBlocked(d)) return true;
-    d[{'ec-name':'name','ec-reviewer':'reviewer','ec-sampling-period':'samplingPeriod','ec-report-region':'reportRegion'}[id]] = target.value;
+    d[{'ec-name':'name','ec-reviewer':'reviewer','ec-report-region':'reportRegion'}[id]] = target.value;
     d.error = ''; syncCreate(d); return true;
   }
   function change(event) {
@@ -199,7 +199,7 @@ export function createEcommerceManager(ctx) {
     const busy = Boolean(d.loading), closeDisabled = busy ? 'disabled' : '';
     const selected=selectedVersion(d),ruleSet=usesRuleSet(d),TEST_RULES=ctx.getSceneConfig?.()?BUILTIN_ECOMMERCE_RULE_DESCRIPTIONS:ECOMMERCE_RULE_DESCRIPTIONS;
     const batchSiteField=(d.parsed?.sessions?.some(s=>s.ecommerce?.systemSource&&!s.ecommerce.raw[3])||d.batchSite?uiHtml`<div class="field-group"><label class="field-label" for="ec-batch-site">未识别运营商时使用的本批站点（选填）</label><input id="ec-batch-site" class="field" maxlength="80" value="${e(d.batchSite||'')}"><p class="hint">只补充无法识别的记录；已识别站点不变。留空时统计为未提供。</p></div>`:'');
-    const reportFields=d.parsed?.valid&&d.parsed?.sessions?.every(session=>session.ecommerce?.systemSource)?uiHtml`<section class="policy-section" data-ec-report-metadata><h3>批次报告信息</h3><div class="form-row"><div class="field-group"><label class="field-label" for="ec-sampling-period">抽检周期（选填）</label><input id="ec-sampling-period" class="field" maxlength="120" value="${e(d.samplingPeriod||'')}" placeholder="例如：2026-11 第一周" ${frozen?'disabled':''}><p class="hint">按业务批次填写；留空显示“未提供”，不以报告生成时间替代。</p></div>${batchSiteField}</div><div class="field-group"><label class="field-label" for="ec-report-region">报告地区（选填，手工覆盖）</label><input id="ec-report-region" class="field" maxlength="120" value="${e(d.reportRegion||'')}" ${frozen?'disabled':''}><p class="hint">填写后优先用于报告顶部；留空汇总运营商识别的国家及未识别记录的本批站点补充，无有效值时显示“未提供”。不改变逐条站点和时效计算。</p></div></section>`:'';
+    const reportFields=d.parsed?.valid&&d.parsed?.sessions?.every(session=>session.ecommerce?.systemSource)?uiHtml`<section class="policy-section" data-ec-report-metadata><h3>批次报告信息</h3><p class="hint">抽检周期按系统质检时间自动显示周次（如 W47），无需填写。</p>${batchSiteField}<div class="field-group"><label class="field-label" for="ec-report-region">报告地区（选填，手工覆盖）</label><input id="ec-report-region" class="field" maxlength="120" value="${e(d.reportRegion||'')}" ${frozen?'disabled':''}><p class="hint">填写后优先用于报告顶部；留空汇总运营商识别的国家及未识别记录的本批站点补充，无有效值时显示“未提供”。不改变逐条站点和时效计算。</p></div></section>`:'';
     const rules=uiHtml`<section class="policy-section" data-ecommerce-built-in-checks><h3>本场景内置五项检核（只读）</h3><p>本场景使用内置五项检核，无需从规则目录勾选；升级走检核口径管理。</p><ul class="task-basis-list">${TEST_RULES.map(([name],index)=>uiHtml`<li><strong>${e(uiT(name))}</strong> <span class="mono">${e(EC_RULE_IDS[index])}</span></li>`).join('')}</ul><p class="hint">管理入口：质检规则 → 场景筛选“电商评论回复” → 电商检核口径。当前支持调整时效配置，其他四项沿用所选版本的已支持口径。</p></section>${ruleSet?ruleSetSummary(selected):''}<details class="policy-section" ${d.versions?.length?'':'open'}><summary>${ruleSet?uiT('其他四项检查标准与适用范围'):uiT('五项业务口径与适用范围')}</summary><ol class="guide-list">${TEST_RULES.map(([name,detail],index)=>ruleSet&&index===0?'':uiHtml`<li><strong>${e(uiT(name))}</strong><small> ${e(EC_RULE_IDS[index])}</small><p>${e(uiT(index===0?detail.replaceAll('24小时',`${d.thresholdHours||24}小时`):detail))}</p></li>`).join('')}</ol><p class="hint">以所选场景发布的检查标准为准。历史任务保留创建时的标准；更改目录不会重算旧结果。</p></details>`;
     return uiHtml`<div class="modal-backdrop" data-backdrop><section class="modal wide import-modal ecommerce-import" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1" aria-busy="${busy}">
       <header class="modal-head"><div><h2 id="dialog-title">新建质检任务 · 电商评论回复</h2></div><button class="icon-btn" data-act="close-modal" aria-label="关闭弹窗" ${closeDisabled}>${icon('close',18)}</button></header>

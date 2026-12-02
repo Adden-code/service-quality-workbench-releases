@@ -4,7 +4,7 @@ import {workbook,readXlsx} from '../public/io.mjs';
 import {parseEcommerceFile} from '../public/ecommerce-input.mjs';
 import {ecommerceSourceProjection} from '../public/ecommerce-schema.mjs';
 import {SYSTEM_EC_HEADERS,operatorSite} from '../public/ecommerce-system-source.mjs';
-import {normalizeEcReportMetadata,ecReportMetadataSummary} from '../public/ec-report-metadata.mjs';
+import {normalizeEcReportMetadata,ecReportMetadataSummary,ecReportMetadataAuditRows} from '../public/ec-report-metadata.mjs';
 import {createBusinessState,createImportedTask} from '../public/domain.mjs';
 import {createBusinessDeliverySnapshot,buildBusinessDeliveryXlsx} from '../public/business-delivery.mjs';
 import {buildBusinessReportHtml} from '../public/business-report.mjs';
@@ -42,26 +42,27 @@ test('new 23-column task freezes optional batch metadata in task, execution and 
  const report=snapshot(f);assert.deepEqual(report.ecReportMetadata,f.task.ecReportMetadata);assert.deepEqual(report.executionSnapshot.ecReportMetadata,f.task.ecReportMetadata);
  assert.deepEqual(report.basis.reportRegions,['Synthetic cross-country region']);assert.equal(report.basis.reportRegionSource,'batch-manual-override');
  assert.deepEqual(report.basis.ecReportMetadataAudit.sourceCountries,['墨西哥','沙特']);assert.deepEqual(f.state,before);
- for(const render of [buildBusinessReportHtml,buildSceneReportHtml]){const html=render(report);assert.match(banner(html),/2026-11 第一周/);assert.match(banner(html),/Synthetic cross-country region/);assert.doesNotMatch(banner(html),/墨西哥|沙特/);assert.match(html,/批次手工覆盖（仅报告地区）/);}
+ for(const render of [buildBusinessReportHtml,buildSceneReportHtml]){const html=render(report);assert.match(banner(html),/W47/);assert.doesNotMatch(banner(html),/2026-11 第一周/);assert.match(banner(html),/Synthetic cross-country region/);assert.doesNotMatch(banner(html),/墨西哥|沙特/);}
+ assert.match(JSON.stringify(ecReportMetadataAuditRows(report)),/2026-11 第一周/);assert.match(JSON.stringify(ecReportMetadataAuditRows(report)),/批次手工覆盖（仅报告地区）/);
  assert.ok(collectReportTranslationFields(report,{}).some(field=>field.text==='Synthetic cross-country region'));
  f.state.tasks[0].name='later name';assert.equal(report.taskName,'Synthetic metadata batch');
 });
 
-test('blank metadata uses distinct countries and no generated-date substitution',async()=>{
+test('blank legacy metadata uses distinct countries and the frozen task date instead of report generation time',async()=>{
  const f=await fixture(),report=snapshot(f);
  assert.deepEqual(f.task.ecReportMetadata,{schemaVersion:1,samplingPeriod:'',reportRegion:''});assert.deepEqual(report.basis.reportRegions,['墨西哥','沙特']);
  assert.deepEqual(report.basis.samplingPeriods,[]);const html=buildSceneReportHtml(report);
- assert.match(banner(html),/未提供；不以生成时间替代/);assert.match(banner(html),/墨西哥 · 沙特/);assert.equal(report.basis.reportRegionSource,'source-country');
+ assert.match(banner(html),/W47/);assert.match(banner(html),/墨西哥 · 沙特/);assert.equal(report.basis.reportRegionSource,'source-country');
  const missing=snapshot(await fixture(undefined,['UNRECOGNIZED']));assert.deepEqual(missing.basis.reportRegions,[]);assert.equal(missing.basis.reportRegionSource,'missing');assert.match(banner(buildSceneReportHtml(missing)),/未提供/);
 });
 
-test('English scene report translates the new banner fields and explicitly marks missing metadata',async()=>{
+test('English scene report uses the computed week and translates report regions',async()=>{
  const f=await fixture({samplingPeriod:'2026-11 第一周',reportRegion:'合成报告地区'}),report=snapshot(f);
  const dictionary={'2026-11 第一周':'First week of November 2026','合成报告地区':'Synthetic report region','墨西哥':'Mexico','沙特':'Saudi Arabia'};
  const translations=collectReportTranslationFields(report,{}).map(field=>({id:field.id,sourceText:field.text,text:dictionary[field.text]||'Synthetic translated field',status:'translated',detectedLanguage:'zh'}));
- const html=buildSceneReportHtml(report,{}, {language:'en',translations});assert.match(banner(html),/First week of November 2026/);assert.match(banner(html),/Synthetic report region/);assert.doesNotMatch(banner(html),/Translation missing/);assert.match(html,/Manual batch override \(report region only\)/);
+ const html=buildSceneReportHtml(report,{}, {language:'en',translations});assert.match(banner(html),/W47/);assert.doesNotMatch(banner(html),/First week of November 2026/);assert.match(banner(html),/Synthetic report region/);assert.doesNotMatch(banner(html),/Translation missing/);assert.match(JSON.stringify(ecReportMetadataAuditRows(report,'en')),/Manual batch override \(report region only\)/);
  const automatic=snapshot(await fixture()),autoTranslations=collectReportTranslationFields(automatic,{}).map(field=>({id:field.id,sourceText:field.text,text:dictionary[field.text]||'Synthetic translated field',status:'translated',detectedLanguage:'zh'}));
- const autoHtml=buildSceneReportHtml(automatic,{}, {language:'en',translations:autoTranslations});assert.match(banner(autoHtml),/Mexico[\s\S]*Saudi Arabia/);assert.match(banner(autoHtml),/Not provided; generation time is not a substitute/);
+ const autoHtml=buildSceneReportHtml(automatic,{}, {language:'en',translations:autoTranslations});assert.match(banner(autoHtml),/Mexico[\s\S]*Saudi Arabia/);assert.match(banner(autoHtml),/W47/);
 });
 
 test('report override never changes row site, 22-country mapping, original cells or timing projection',async()=>{
