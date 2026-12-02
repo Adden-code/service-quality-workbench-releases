@@ -30,17 +30,20 @@ test('HTML escapes every source and model field and uses only inline offline ren
 });
 test('missing or partial model analysis remains explicit instead of manufacturing zero problems or examples',async()=>{
   const {buildBusinessReportHtml}=await implementation(),{snapshot}=reportFixture();
+  snapshot.records[1].vocKind='substantive';
   const html=buildBusinessReportHtml(snapshot,{}, {job:{status:'running'}});
-  for(const text of ['尚未完成','固定维度建议','暂无已完成的优秀案例点评','VOC分析尚未完成','缺失'])assert.ok(html.includes(text),text);
+  for(const text of ['尚未完成','固定维度建议','暂无已完成的优秀案例点评','痛点分析尚未取得','缺失'])assert.ok(html.includes(text),text);
   assert.ok(!/>没有用户痛点[。<]/.test(html));assert.ok(!html.includes('整体通过率100%'));
 });
-test('VOC and cluster counts use known unique source members and exclude out-of-scope ratings',async()=>{
+test('VOC counts follow frozen voice classification while model clusters retain only known source members',async()=>{
   const {buildBusinessReportHtml}=await implementation(),{snapshot,enrichment}=reportFixture();
+  snapshot.records.forEach((record,index)=>record.vocKind=index===1?'substantive':'none');snapshot.records[2].evaluationType='无效评价';
   enrichment.issueClusters[0].memberIds=['case-bad','case-bad','unknown'];enrichment.issueClusters[0].count=999;
   enrichment.vocItems.push({id:'case-unreplied',valid:true,scene:'物流配送',painPoint:'不应混入差评VOC',reason:'',evidenceQuote:''},{id:'unknown',valid:true,scene:'价格',painPoint:'伪造记录',reason:'',evidenceQuote:''});
   const html=buildBusinessReportHtml(snapshot,enrichment);
   assert.ok(!html.includes('999'));assert.ok(!html.includes('不应混入差评VOC'));assert.ok(!html.includes('伪造记录'));
-  for(const text of ['范围外','无效评价','只有情绪，没有具体问题。','客服响应'])assert.ok(html.includes(text),text);
+  for(const text of ['用户正向声音 · 2','用户负向声音 · 1','无效评价 1 条','客服响应'])assert.ok(html.includes(text),text);
+  assert.ok(!html.includes('class="voc-invalid"'));
 });
 test('zero quality denominator renders no percentage and AI-only mode discloses actual final policy',async()=>{
   const {buildBusinessReportHtml}=await implementation(),{snapshot}=reportFixture();

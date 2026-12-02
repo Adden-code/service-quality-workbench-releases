@@ -66,7 +66,7 @@ test('all six report views use the same offline G presentation and three primary
     const primary=html.match(/<dl class="meta meta-primary">([\s\S]*?)<\/dl>/)?.[1]||'';
     assert.equal((primary.match(/<dt>/g)||[]).length,3);
     assert.match(html,/class="meta meta-supporting"/);
-    assert.match(html,/class="rate-comparison"/);assert.match(html,/class="case-findings"/);assert.match(html,/class="direction"/);assert.match(html,/class="actions"/);assert.match(html,/class="voc-invalid"/);
+    assert.match(html,/class="rate-comparison"/);assert.match(html,/class="case-findings"/);assert.match(html,/class="direction"/);assert.match(html,/class="actions"/);assert.match(html,snapshot.deliveryType==='consultation-v1'?/class="voc-invalid"/:/class="note voc-exclusions"/);
     assert.match(html,/<footer class="report-footer"><h2>(?:附注|Notes)<\/h2>/);
     for(const color of ['#f0f3f8','#1f3864','#2f5496','#f6f8fc','#fdf1f2','#c0392b','#d5e0f0','#e3e9f3','#eaf0fa','#1e8e3e','#b58a2b','#fdecea','#f4f6fa','#eef4ff'])assert.ok(html.includes(color),color);
     assert.match(html,/max-width:1100px/);assert.match(html,/border-radius:12px/);assert.match(html,/rgba\(0,0,0,\.06\)/);assert.match(html,/@page\{size:A4/);assert.match(html,/@media print/);
