@@ -96,7 +96,7 @@ export function acceptanceChecklist(language='zh',{factoryReady=false,catalogSee
 □ 14 旧安装包及外置数据目录保留，确认材料传播授权；合成测试不代表内网模型或译文效果。
 □ 15 默认QualityWorkbench.exe独立窗口；托盘“打开／停止”可用，无后台工作关窗优雅停机。有AI、交付、翻译或结构化任务时提示确认，取消继续，确认后核对已保存进度。
 □ 16 核对系统WebView2 Runtime；缺失时从https://developer.microsoft.com/microsoft-edge/webview2/获取Evergreen Standalone Installer x64离线安装。主包不内置Chromium，不联网自动安装。浏览器启动／停止exe及http://127.0.0.1:4186兜底可用；桌面首次本地首选独立，服务端工作区／模型保留，来源原文不改。
-□ 17 中英文操作页、弹窗与报告系统文案可核对；来源原文明确标识。AI判断和分类理由缓存命中即时切换，缺失时英文理由主区域仅显示英文翻译状态，原始AI文本仅在审计区保留；翻译只作展示，不重跑质检、不改原文／判定／审核。核对英文报告理由与原判语义一致。
+□ 17 中英文操作页、弹窗与报告系统文案可核对；来源原文明确标识。AI判断和分类理由缓存命中即时切换，缺失时主区域直接显示原始理由并标语种，合格译文可补充展示；翻译只作展示，不重跑质检、不改原文／判定／审核。核对英文报告理由与原判语义一致。
 □ 18 同内容文件可再次导入为独立任务，来源关联与重复导入标记保留；各任务结果独立，跨批次统计默认分开，不通过改原文规避校验。
 记录：程序版本____ 数据／规则版本____ 模型____ 日期____ 执行人____ 未通过项与处理____
 `: `Two built-in scenarios - acceptance checklist
@@ -115,7 +115,7 @@ Resources: ${factoryReady?'complete built-in resources declared; execute and rec
 [ ] Retain earlier installers and data. Real standards/model quality require intranet acceptance; confirm distribution rights before publishing business materials.
 [ ] Default QualityWorkbench.exe standalone window, tray Open/Stop, graceful idle-window shutdown, and confirmation with active AI/deliverable/translation/structuring work. Cancel must keep work running; verify saved progress after confirming shutdown.
 [ ] Check system WebView2 Runtime. If missing, obtain the Evergreen Standalone Installer x64 offline package from https://developer.microsoft.com/microsoft-edge/webview2/. No bundled Chromium or automatic network installation. Verify browser launch/stop exe and http://127.0.0.1:4186 fallback, separate initial desktop preferences, preserved server-side workspace/model settings and unchanged originals.
-[ ] Verify English/Chinese controls, dialogs and report labels; mark original content. Cached AI/classification reasons switch immediately; a cache miss shows only English translation status in the main AI reason area until a verified English translation is ready. Original AI text remains in the audit area. Display translation never reruns inspection or changes originals, verdicts or reviews.
+[ ] Verify English/Chinese controls, dialogs and report labels; mark original content. Cached AI/classification reasons switch immediately; a cache miss shows the original reason with a language label immediately, with verified translations added when available. Display translation never reruns inspection or changes originals, verdicts or reviews.
 [ ] Repeat-import the same content as separate tasks, retaining source lineage and repeat labels; results stay independent and cross-batch statistics separate repeat imports by default. Do not alter originals to bypass validation.
 Record version____ Data/rule versions____ Model____ Date____ Tester____ Failed checks/actions____
 `;

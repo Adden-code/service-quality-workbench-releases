@@ -1,3 +1,4 @@
+import {ratingReviewGuide} from './review01136-guide.mjs';
 import {reportRefreshGuide} from './report01135-guide.mjs';
 import {defaultEffectiveGuide} from './review-policy01134-guide.mjs';
 import {readModelBootstrap} from '../server/model-bootstrap.mjs';
@@ -107,12 +108,12 @@ export async function buildPortable({outputDir,nodeExe,nodeLicense,javaRuntime,j
  await fs.cp(javaRuntime,path.join(root,'runtime/java'),{recursive:true,dereference:true});
  await fs.mkdir(path.join(root,'service'));await fs.copyFile(jarPath,path.join(root,'service/spring-ai-worker.jar'));
  const presetGuide=language=>language==='en'?(modelBootstrapFile?'INTERNAL ONLY: This installer contains a recoverable bootstrap credential. On first launch it is protected with Windows DPAPI for the current user; an automatic connection test marks it tested only after success. Existing settings are not overwritten. Do not upload this installer publicly.\n\n':'PUBLIC EDITION: Address and Qwen-V36-27B model are preset. Enter your internal API key once in Model settings and test the connection. No credential is included.\n\n'):(modelBootstrapFile?'仅限内网：本安装包带可恢复的引导密钥。首启转存为当前Windows用户的DPAPI密文并自动测试连接，成功后才标记已测试；不覆盖已有设置。不得公开上传本包。\n\n':'公开版：已预置接口地址和Qwen-V36-27B模型；首次在模型设置填写内网密钥并测试连接，本包不含密钥。\n\n');
- const zhGuide=reportRefreshGuide('zh')+defaultEffectiveGuide('zh')+presetGuide('zh')+startupRecoveryGuide('zh')+languageGuide('zh')+(factoryProfile==='builtin-two-scenes'?builtinUsageGuide(portableVersion):guide()),enGuide=reportRefreshGuide('en')+defaultEffectiveGuide('en')+presetGuide('en')+startupRecoveryGuide('en')+languageGuide('en')+(factoryProfile==='builtin-two-scenes'?builtinUsageGuide(portableVersion,'en'):englishUsageGuide(portableVersion));
+ const zhGuide=ratingReviewGuide('zh')+reportRefreshGuide('zh')+defaultEffectiveGuide('zh')+presetGuide('zh')+startupRecoveryGuide('zh')+languageGuide('zh')+(factoryProfile==='builtin-two-scenes'?builtinUsageGuide(portableVersion):guide()),enGuide=ratingReviewGuide('en')+reportRefreshGuide('en')+defaultEffectiveGuide('en')+presetGuide('en')+startupRecoveryGuide('en')+languageGuide('en')+(factoryProfile==='builtin-two-scenes'?builtinUsageGuide(portableVersion,'en'):englishUsageGuide(portableVersion));
  await fs.writeFile(path.join(root,'使用说明.txt'),'\uFEFF'+zhGuide,'utf8');
  await fs.writeFile(path.join(root,'User Guide (English).txt'),'\uFEFF'+enGuide,'utf8');
  await fs.writeFile(path.join(root,'Read Me First.txt'),'\uFEFF'+enGuide+'\n---\n\n'+zhGuide,'utf8');
- await fs.writeFile(path.join(root,'验收自检清单.txt'),'\uFEFF'+reportRefreshGuide('zh')+defaultEffectiveGuide('zh')+presetGuide('zh')+languageGuide('zh')+acceptanceChecklist('zh',factory),'utf8');
- await fs.writeFile(path.join(root,'Acceptance Checklist.txt'),'\uFEFF'+reportRefreshGuide('en')+defaultEffectiveGuide('en')+presetGuide('en')+languageGuide('en')+acceptanceChecklist('en',factory),'utf8');
+ await fs.writeFile(path.join(root,'验收自检清单.txt'),'\uFEFF'+ratingReviewGuide('zh')+reportRefreshGuide('zh')+defaultEffectiveGuide('zh')+presetGuide('zh')+languageGuide('zh')+acceptanceChecklist('zh',factory),'utf8');
+ await fs.writeFile(path.join(root,'Acceptance Checklist.txt'),'\uFEFF'+ratingReviewGuide('en')+reportRefreshGuide('en')+defaultEffectiveGuide('en')+presetGuide('en')+languageGuide('en')+acceptanceChecklist('en',factory),'utf8');
  const csc=path.join(process.env.SystemRoot||'C:/Windows','Microsoft.NET/Framework64/v4.0.30319/csc.exe');
  for(const [name,stop] of [['启动会话质检工作台.exe',false],['停止会话质检工作台.exe',true]])run(csc,['/nologo','/target:winexe','/platform:anycpu','/optimize+','/codepage:65001','/reference:System.Windows.Forms.dll',...(stop?['/define:STOP_BUILD']:[]),'/out:'+path.join(root,name),path.join(project,'packaging/PortableLauncher.cs')]);
  await fs.copyFile(path.join(root,'启动会话质检工作台.exe'),path.join(root,'Start Quality Workbench.exe'));
