@@ -1,3 +1,4 @@
+import {exportColumn,commentColumn,replyColumn} from './export-table-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -106,12 +107,12 @@ test('readXlsx and parser retain extensions beyond100 within a declared bounded 
  const extensions=Array.from({length:100},(_,i)=>`附列${i}`),values=extensions.map((_,i)=>`PRIVATE_EXT_${i}`),bytes=await workbook([sheet('Wide',{extensions,rows:[[...raw(),...values]]})]);
  await assert.rejects(readXlsx(bytes),/列/);const p=expectValid(await parse(bytes));assert.deepEqual(p.sessions[0].ecommerce.extensions.raw,values);
  const catalog=ensureEcommerceCatalog(createBusinessCatalog(),{now}),basisSnapshot=createBasisSnapshot(catalog,{ruleIds:EC_RULE_IDS,effectiveDate:'2026-11-05',now}),state=createImportedTask(createBusinessState(),{name:'宽表测试',sessions:p.sessions,source:{name:'wide.xlsx',size:bytes.length,sha256:p.sessions[0].ecommerce.fileSha256},basisSnapshot,reviewer:'虚构审核人',now});const frozen=createBusinessDeliverySnapshot(state,{taskId:state.tasks[0].id,now});
- for(const language of ['zh','en']){const tables=await readXlsx(await buildBusinessDeliveryXlsx(frozen,{}, {language}),{maxColumns:16384}),main=tables[language==='en'?'Inspection Details':'检核明细'];assert.equal(main[0].length,144);assert.deepEqual(main[2].slice(43,-1),values);}
+ for(const language of ['zh','en']){const tables=await readXlsx(await buildBusinessDeliveryXlsx(frozen,{}, {language}),{maxColumns:16384}),main=tables[language==='en'?'Inspection Details':'检核明细'];assert.equal(main[0].length,147);assert.deepEqual(main[2].slice(exportColumn(main,extensions[0]),-1),values);}
  const zip=await JSZip.loadAsync(await workbook([sheet()]));zip.file('xl/worksheets/sheet1.xml',(await zip.file('xl/worksheets/sheet1.xml').async('string')).replace('</sheetData>','<row r="4"><c r="XFD4" t="inlineStr"><is><t>OUTSIDE_SAFE_EXTENT</t></is></c></row></sheetData>'));
  const bad=await parse(await zip.generateAsync({type:'uint8array'}));assert.equal(bad.valid,false);assert.deepEqual(bad.sessions,[]);assert.match(bad.errors.join('；'),/列|16384/);
 });
 
-test('import→workspace source save→quality request→snapshot→Chinese and English exports keeps core43 indexes and original extras',async t=>{
+test('import→workspace source save→quality request→snapshot→Chinese and English exports keeps source columns with identifiers and original extras',async t=>{
  const base='D:/Codex project/outputs/service-real-defects-20261105/BCD';await fs.mkdir(base,{recursive:true});const dir=await fs.mkdtemp(base+'/store-');
  const bytes=await workbook([sheet('业务 数据',{extensions:extHeaders,standards:[...Array(22).fill(''),...extStandards],rows:[[...raw(),...extValues]],rowNumbers:[2,27]})]),p=expectValid(await parse(bytes));
  let store=await createWorkspaceStore({dataDir:dir});t.after(async()=>{await store.close();await fs.rm(dir,{recursive:true,force:true});});const source={...await store.putSource(bytes,'生成兼容性测试.xlsx'),worksheet:{name:p.selectedSheet,index:p.selectedSheetIndex}};
@@ -128,9 +129,9 @@ test('import→workspace source save→quality request→snapshot→Chinese and 
  await fs.writeFile(`${base}/compatibility-input.xlsx`,bytes);await fs.writeFile(`${base}/compatibility-snapshot.json`,JSON.stringify(snap,null,2));await fs.writeFile(`${base}/compatibility-model-request.json`,JSON.stringify(sent,null,2));
  const fields=collectReportTranslationFields(snap,{});assert.ok(fields.some(f=>f.text==='产品系列'));assert.ok(fields.every(f=>!extValues.includes(f.text)&&!extStandards.includes(f.text)));
  for(const language of ['zh','en']){
-  const output=await buildBusinessDeliveryXlsx(snap,{}, {language});const tables=await readXlsx(output),main=tables[language==='en'?'Inspection Details':'检核明细'];assert.equal(main[0].length,47);assert.deepEqual(main[0].slice(0,22),realHeaders());assert.deepEqual(main[0].slice(43,-1),extHeaders);assert.deepEqual(main[1].slice(43,-1),extStandards);
-  const row=main.find(r=>r[XLSX_ROW_NUMBER]===27);assert.deepEqual(row.slice(0,22),raw());assert.deepEqual(row.slice(43,-1),extValues);assert.equal(row[24],language==='en'?'Pass':'通过');assert.equal(row[41],language==='en'?'Pass':'通过');assert.equal(row[42],'');
-  assert.ok(tables[language==='en'?'Methodology':'口径说明'].flat().includes('业务 数据'));assert.ok(tables[language==='en'?'Field Guide':'字段说明'].some(r=>r[0]==='44'&&r[1]==='产品系列'));
+  const output=await buildBusinessDeliveryXlsx(snap,{}, {language});const tables=await readXlsx(output),main=tables[language==='en'?'Inspection Details':'检核明细'];assert.equal(main[0].length,50);assert.deepEqual(main[0].slice(0,22),realHeaders());assert.deepEqual(main[0].slice(exportColumn(main,extHeaders[0]),-1),extHeaders);assert.deepEqual(main[1].slice(exportColumn(main,extHeaders[0]),-1),extStandards);
+  const row=main.find(r=>r[XLSX_ROW_NUMBER]===27);assert.deepEqual(row.slice(0,22),raw());assert.deepEqual(row.slice(exportColumn(main,extHeaders[0]),-1),extValues);assert.equal(row[exportColumn(main,language==='en'?'AI initial — Response timeliness':'AI初判-回复时效')],language==='en'?'Pass':'通过');assert.equal(row[exportColumn(main,language==='en'?'Overall result':'整体通过')],language==='en'?'Pass':'通过');assert.equal(row[exportColumn(main,language==='en'?'Failure reason summary':'不合格原因总结')],'');
+  assert.ok(tables[language==='en'?'Methodology':'口径说明'].flat().includes('业务 数据'));assert.ok(tables[language==='en'?'Field Guide':'字段说明'].some(r=>r[0]===String(exportColumn(main,'产品系列')+1)&&r[1]==='产品系列'));
   const html=buildBusinessReportHtml(snap,{}, {language});assert.ok(html.includes('业务 数据'));await fs.writeFile(`${base}/compatibility-${language}.html`,html);
   await fs.writeFile(`${base}/compatibility-${language}.xlsx`,output);
  }

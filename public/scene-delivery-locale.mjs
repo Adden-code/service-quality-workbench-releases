@@ -1,3 +1,4 @@
+import {EC_ID_COLUMNS} from './ec-delivery-identity.mjs';
 import {evidenceAuditSheet} from './evidence-audit.mjs';
 import {resultProvenanceSheet} from './triage-export.mjs';
 import {createReportLocale,englishReportValue} from './report-locale.mjs';
@@ -5,6 +6,7 @@ import {reportOriginalAuditSheet} from './report-original-audit.mjs';
 import {englishDisplayText} from './translation-language.mjs';
 
 const labels={
+ '质检任务ID':'Inspection task ID','字段说明':'Field Guide','导出列号':'Output column number','原列名':'Original header','英文别名':'English alias','留存说明':'Preservation note',
  '仅采用本任务完整AI初判':'Complete AI initial judgments only',
  '工作台本次已确认逐项结果 > AI初判；本场景不支持原表历史人工结论映射':'Current confirmed item decisions take precedence over AI initial judgments. This scene does not map historical source-table human decisions.',
  '冻结快照审计':'Frozen snapshot audit','内容类型':'Content type','分块序号':'Part number','总块数':'Total parts','内容SHA-256':'Content SHA-256','JSON分块（按序拼接）':'JSON chunk (concatenate in order)',
@@ -34,21 +36,22 @@ export function sceneReportLocale(snapshot,enrichment={},options={}){
  const planned=new Set(locale.fields.map(field=>field.text));
  const text=value=>{if(typeof value!=='string'||!value.trim())return value;if(!english)return locale.native?locale.display(value):value;if(/^含 \d+ 项无法判定$/.test(value))return value.match(/\d+/)[0]+' undetermined checks';if(Object.hasOwn(labels,value))return labels[value];const fixed=englishReportValue(value);if(fixed!==value)return fixed;if(locale.native)return locale.display(value);if(planned.has(value))return locale.display(value);if(englishDisplayText(value))return value;return locale.display(value);};
  const source=value=>english?locale.sourceLabel(value):value;
- function sheets(input){if(!english){if(!locale.native)return input;const sourceCount=snapshot.original?.headers.length||0;return input.map((sheet,index)=>index<2?{...sheet,rows:sheet.rows.map(row=>row.map((value,i)=>i<(index===0?sourceCount:1)?value:text(value)))}:sheet);}const t=snapshot.nativeDisplay?.template||snapshot.executionSnapshot.template;
-  const columns=snapshot.sourceFormat==='business-export-23.v1'?t.columns.filter(c=>!/^historical(?::|Overall)/.test(c.field||'')):t.columns,visible=columns.filter(c=>c.visible);
+ function sheets(input){if(!english){if(!locale.native)return input;const sourceCount=snapshot.original?.headers?.length??snapshot.systemSourceHeaders?.length??((snapshot.headers22?.length||0)+(snapshot.extensions?.headers?.length||0));return input.map((sheet,index)=>index<2?{...sheet,rows:sheet.rows.map((row,rowIndex)=>row.map((value,i)=>index===0?(i<sourceCount||rowIndex>0&&EC_ID_COLUMNS.some(column=>column.zh===sheet.rows[0][i])?value:text(value)):i===0?value:text(value)))}:sheet);}const t=snapshot.nativeDisplay?.template||snapshot.executionSnapshot.template;
+  const columns=snapshot.sourceFormat==='business-export-23.v1'?t.columns.filter(c=>!/^historical(?::|Overall)/.test(c.field||'')):t.columns;
   const recordForSourceRow=number=>snapshot.records.find(record=>record.id===snapshot.original?.rows?.find(row=>row.sourceRow===number)?.recordId||record.sourceRow===number);
+  const detailLabel=value=>EC_ID_COLUMNS.find(column=>column.zh===value)?.en||text(value);
   const columnText=(value,column,record)=>{const field=column?.field;if(['translation','commentTranslation','replyTranslation'].includes(field)&&record){const original=field==='translation'?record.conversation:record.raw22?.[field==='commentTranslation'?8:9];return original?locale.native?locale.translation(original).text||'Original-text translation unavailable; see source.':locale.display(original):'';}return text(value);};
-  return input.map((sheet,index)=>{if(sheet.name==='证据核验明细')return evidenceAuditSheet(snapshot,true);if(sheet.name==='判定来源与分流')return resultProvenanceSheet(snapshot,'en');
+  return input.map((sheet,index)=>{if(sheet.name==='字段说明')return{...sheet,name:'Field Guide',headers:sheet.headers.map(text),rows:sheet.rows.map(row=>{const id=Number(row[0])>sheet.sourceColumnCount?EC_ID_COLUMNS.find(column=>column.zh===row[1]):null;return[row[0],row[1],id?.en||text(row[1]),id?.noteEn||'Original source header, order and values are retained unchanged.'];})};if(sheet.name==='证据核验明细')return evidenceAuditSheet(snapshot,true);if(sheet.name==='判定来源与分流')return resultProvenanceSheet(snapshot,'en');
    if(sheet.name==='译文与置信度')return{...sheet,name:labels[sheet.name],headers:sheet.headers.map(text),rows:sheet.rows.map(row=>{const record=snapshot.records.find(r=>r.id===row[0]),source=row[1]==='conversation'?record?.conversation:record?.raw22?.[row[1]==='comment'?8:9],checked=locale.translation(source||'');return[row[0],row[1],checked.status,text(row[3]),text(row[4]),source?locale.native?checked.text||'Original-text translation unavailable; see source.':locale.display(source):'English translation unavailable'];})};
    const result={...sheet,name:labels[sheet.name]||sheet.name.replace(/^原始数据/,'Original data '),headers:sheet.headers.map(text)};
-   if(index===0){const sourceCount=snapshot.original?.headers?.length??snapshot.systemSourceHeaders?.length??((snapshot.headers22?.length||0)+(snapshot.extensions?.headers?.length||0));result.headers=sheet.headers.map((v,i)=>i<sourceCount?'Original data':text(v));result.rows=sheet.rows.map((row,rowIndex)=>row.map((v,i)=>i<sourceCount?v:rowIndex===0?text(v):columnText(v,visible[i-sourceCount-1],recordForSourceRow(row[sourceCount]))));}
+   if(index===0){const sourceCount=snapshot.original?.headers?.length??snapshot.systemSourceHeaders?.length??((snapshot.headers22?.length||0)+(snapshot.extensions?.headers?.length||0));result.headers=sheet.headers.map((v,i)=>i<sourceCount?'Original data':detailLabel(v));result.rows=sheet.rows.map((row,rowIndex)=>row.map((v,i)=>i<sourceCount?v:rowIndex===0?detailLabel(v):sheet.columnBindings?.[i]?columnText(v,sheet.columnBindings[i],recordForSourceRow(row[sheet.rows[0].indexOf('来源物理行',sourceCount)])):EC_ID_COLUMNS.some(column=>column.zh===sheet.rows[0][i])?v:text(v)));}
    else if(index===1)result.rows=sheet.rows.map(row=>row.map((v,i)=>i===0?v:columnText(v,columns[i-1],snapshot.records.find(record=>record.id===row[0]))));
    else if(index===2){result.headers.push('AI reason — English view','Human reason — English view','Classification reason — English view');result.rows=sheet.rows.map(row=>{const audit=snapshot.sceneAudit.find(item=>item.id===row[0]),human=audit?.review?.drafts?.[row[2]];return [...row.map((v,i)=>[4,6].includes(i)?text(v):v),locale.display(row[9]),locale.display(human?.reason||''),locale.display(audit?.classificationReason||'')];});}
    else if(index===3){result.headers.push('Reason — English view','Reason — original');result.rows=sheet.rows.map(row=>{const capability=snapshot.sceneAudit.find(item=>item.id===row[0])?.capabilities?.outputs?.[row[1]],reason=capability?.reason||capability?.value?.reason||'';return [...row,locale.display(reason),reason];});}
    else if(index===4)result.rows=sheet.rows.map(([key,value])=>[text(key),key==='来源声明'?`${snapshot.source.name}; SHA256 ${snapshot.source.sha256}; local frozen snapshot`:['冻结版本','输出语种','模板列规则'].includes(key)?value:text(value)]);
    else if(index>=5){result.headers=sheet.name.startsWith('原始数据')?sheet.headers:sheet.headers.map(text);result.rows=sheet.rows;}
    return result;
-  }).concat([{name:'Field Guide',headers:['Source field — original','English alias'],rows:input.filter(s=>s.name.startsWith('原始数据')).flatMap(s=>s.headers.map(h=>[h,text(h)]))},reportOriginalAuditSheet(snapshot,enrichment)]);
+  }).concat([...(input.some(sheet=>sheet.name==='字段说明')?[]:[{name:'Field Guide',headers:['Source field — original','English alias'],rows:input.filter(s=>s.name.startsWith('原始数据')).flatMap(s=>s.headers.map(h=>[h,text(h)]))}]),reportOriginalAuditSheet(snapshot,enrichment)]);
  }
  return{...locale,english,text,source,sheets};
 }

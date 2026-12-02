@@ -26,7 +26,7 @@ export const ERROR_REVIEW01131_EN=Object.freeze({
   "业务任务原文件摘要与行来源不一致。": "The task source-file hash does not match the row source.",
   "错误案例上限须为0至500的整数。": "The example limit must be an integer from 0 to 500.",
   "业务交付快照无效。": "The business delivery snapshot is invalid.",
-  "业务明细须为原43列加原始扩展列。": "Business details must contain the original 43 columns followed by the original extension columns.",
+  "业务明细列数须与导出表头一致。": "Business detail column counts must match the export headers.",
   "业务导出管理器缺少必要依赖。": "The business export manager is missing required dependencies.",
   "交付结果与当前任务、口径或语种不一致，请重新选择。": "The deliverable does not match the selected task, conclusion policy or language. Select it again.",
   "服务器返回的交付任务与当前选择不一致。": "The returned delivery job does not match the current selection.",

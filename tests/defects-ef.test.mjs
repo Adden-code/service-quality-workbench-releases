@@ -1,3 +1,4 @@
+import {exportColumn,commentColumn,replyColumn} from './export-table-columns.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -86,7 +87,7 @@ test('E injected report client cannot cache mixed English; exhausted jobs export
  const f=await setup(t,{rawClient:client});await f.service.create({jobId:'english-missing',taskId:f.task.id,targetLang:'en'});await f.service.waitForIdle();const result=await f.service.getResult('english-missing');
  assert.equal(result.job.status,'completed_with_warnings');assert.equal(result.enrichment.translationStats.failedTexts,3);assert.equal(result.enrichment.translationStats.missingCells,3);assert.equal(result.enrichment.translationStats.missingRecords,1);assert.ok(result.enrichment.warnings.some(w=>w.code==='invalid_output'));assert.deepEqual(await fs.readdir(path.join(f.dir,'report-cache')),[]);
  const native=await readXlsx(await buildBusinessDeliveryXlsx(result.snapshot,result.enrichment)),english=await readXlsx(await buildBusinessDeliveryXlsx(result.snapshot,result.enrichment,{language:'en'}));
- const nativeRow=native['检核明细'].find(row=>row[XLSX_ROW_NUMBER]===3),englishRow=english['Inspection Details'].find(row=>row[XLSX_ROW_NUMBER]===3);assert.equal(nativeRow[22],'');assert.equal(englishRow[22],'[Untranslated: English translation unavailable]');assert.equal(englishRow[8],result.snapshot.records[0].raw22[8]);
+ const nativeRow=native['检核明细'].find(row=>row[XLSX_ROW_NUMBER]===3),englishRow=english['Inspection Details'].find(row=>row[XLSX_ROW_NUMBER]===3);assert.equal(nativeRow[commentColumn(native['检核明细'])],'');assert.equal(englishRow[commentColumn(english['Inspection Details'])],'[Untranslated: English translation unavailable]');assert.equal(englishRow[8],result.snapshot.records[0].raw22[8]);
  for(const options of [{},{language:'en'}]){const html=buildBusinessReportHtml(result.snapshot,result.enrichment,options);assert.ok(!html.includes(mixedBad));assert.match(html,/缺失|Translation (failed|missing)/);}
  const nonTranslation=calls.filter(call=>call.kind!=='translation').length,snapshot=JSON.stringify(result.snapshot);healthy=true;await f.service.retry('english-missing');await f.service.waitForIdle();assert.equal((await f.service.get('english-missing')).status,'completed');assert.equal(calls.filter(call=>call.kind!=='translation').length,nonTranslation);assert.equal(JSON.stringify((await f.service.getResult('english-missing')).snapshot),snapshot);
 });
@@ -108,7 +109,7 @@ test('E direct legacy render inputs cannot bypass native or derived English tran
  for(const field of ['comment','reply','humanIssue'])enrichment.translations[record.id][field]={status:'translated',text:mixedBad,detectedLanguage:'mixed'};
  const derived=collectReportTranslationFields(snapshot,enrichment).map(field=>({id:field.id,sourceText:field.text,status:'translated',text:mixedBad,detectedLanguage:'mixed'}));
  for(const options of [{},{language:'en',translations:derived}]){
-  const tables=await readXlsx(await buildBusinessDeliveryXlsx(snapshot,enrichment,options)),main=tables[options.language?'Inspection Details':'检核明细'],row=main.find(row=>row[XLSX_ROW_NUMBER]===record.sourceRow);assert.ok(!row[22].includes('新增中文'));if(options.language)assert.equal(row[22],'[Untranslated: English translation unavailable]');else assert.ok(!row[22].includes(record.raw22[8]));
+  const tables=await readXlsx(await buildBusinessDeliveryXlsx(snapshot,enrichment,options)),main=tables[options.language?'Inspection Details':'检核明细'],row=main.find(row=>row[XLSX_ROW_NUMBER]===record.sourceRow);assert.ok(!row[commentColumn(main)].includes('新增中文'));if(options.language)assert.equal(row[commentColumn(main)],'[Untranslated: English translation unavailable]');else assert.ok(!row[commentColumn(main)].includes(record.raw22[8]));
   const html=buildBusinessReportHtml(snapshot,enrichment,options),slots=[...html.matchAll(/<p class="translation"[^>]*>([\s\S]*?)<\/p>/g)].map(match=>match[1]);assert.ok(slots.every(text=>!text.includes('新增中文结论')));assert.ok(html.includes(record.raw22[8]));
  }
 });
@@ -140,7 +141,7 @@ async function contentSetup(t){
 
 test('E actual derived same-English content results remain exact in English report cells',async t=>{
  const f=await contentSetup(t);await f.service.create({jobId:'derived-same',source:{kind:'report',jobId:'base-report'},targetLang:'en'});await f.service.waitForIdle();const result=await f.service.getResult('derived-same'),source=f.data.snapshot.records[0].raw22[8],value=result.translations.find(entry=>entry.sourceText===source);assert.equal(value.status,'same');assert.equal(value.text,source);
- const tables=await readXlsx(await buildBusinessDeliveryXlsx(f.data.snapshot,f.data.enrichment,{language:'en',translations:result.translations,translationJob:result.job}));assert.equal(tables['Inspection Details'][2][22],source);
+ const tables=await readXlsx(await buildBusinessDeliveryXlsx(f.data.snapshot,f.data.enrichment,{language:'en',translations:result.translations,translationJob:result.job}));assert.equal(tables['Inspection Details'][2][commentColumn(tables['Inspection Details'])],source);
 });
 
 for(const interrupted of [false,true])test(`E legacy ${interrupted?'interrupted':'completed'} content output is read-only missing, not STORAGE, and explicitly repairable`,async t=>{

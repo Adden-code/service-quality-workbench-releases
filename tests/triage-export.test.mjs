@@ -65,9 +65,9 @@ test('a forged PASS with invalid evidence cannot become an AI final through the 
   f.original.rows[0].recordId='not-a-real-session';assert.throws(()=>cSnapshot(f),/关联|原始|来源/);
 });
 
-test('new routing audit worksheets preserve the fixed 43 ecommerce columns in Chinese and English',async()=>{
-  const state=ecommerce(['PASS','FAIL']),snapshot=ecSnapshot(state);assert.equal(businessDeliveryHeaders(snapshot).length,43);
-  for(const language of ['zh','en']){const sheets=await readXlsx(await buildBusinessDeliveryXlsx(snapshot,{}, {language})),main=sheets[language==='en'?'Inspection Details':'检核明细'],trail=sheets[language==='en'?'Result provenance':'判定来源与分流'];assert.equal(main[0].length,44);assert.ok(trail);assert.ok(trail.flat().some(value=>String(value).includes('unvalidated')||String(value).includes('未标定')));assert.ok(trail.flat().some(value=>String(value).includes('AI终判')||String(value).includes('AI final')));}
+test('new routing audit worksheets preserve source columns alongside new identities in Chinese and English',async()=>{
+  const state=ecommerce(['PASS','FAIL']),snapshot=ecSnapshot(state);assert.equal(businessDeliveryHeaders(snapshot).length,46);
+  for(const language of ['zh','en']){const sheets=await readXlsx(await buildBusinessDeliveryXlsx(snapshot,{}, {language})),main=sheets[language==='en'?'Inspection Details':'检核明细'],trail=sheets[language==='en'?'Result provenance':'判定来源与分流'];assert.equal(main[0].length,47);assert.ok(trail);assert.ok(trail.flat().some(value=>String(value).includes('unvalidated')||String(value).includes('未标定')));assert.ok(trail.flat().some(value=>String(value).includes('AI终判')||String(value).includes('AI final')));}
 });
 
 test('consultation provenance is an additional worksheet while original and dynamic main columns remain unchanged',async()=>{
@@ -77,7 +77,7 @@ test('consultation provenance is an additional worksheet while original and dyna
 
 test('old tasks and old snapshots keep their original historical priority, column count and lack of routing metadata',async()=>{
   const state=ecommerce(['PASS']);delete state.tasks[0].reviewPolicy;delete state.sessions[0].reviewPolicy;delete state.sessions[0].aiDecision;for(let index=15;index<=20;index++)state.sessions[0].ecommerce.raw[index]='Fail';
-  const snapshot=ecSnapshot(state);assert.equal(snapshot.records[0].finalOverall,'不通过');assert.equal(snapshot.reviewPolicy,undefined);assert.equal(snapshot.records[0].routing,undefined);assert.equal(businessDeliveryHeaders(snapshot).length,43);const sheets=await readXlsx(await buildBusinessDeliveryXlsx(snapshot));assert.equal(sheets['判定来源与分流'],undefined);
+  const snapshot=ecSnapshot(state);assert.equal(snapshot.records[0].finalOverall,'不通过');assert.equal(snapshot.reviewPolicy,undefined);assert.equal(snapshot.records[0].routing,undefined);assert.equal(businessDeliveryHeaders(snapshot).length,46);const sheets=await readXlsx(await buildBusinessDeliveryXlsx(snapshot));assert.equal(sheets['判定来源与分流'],undefined);
 });
 
 test('a disabled new policy requires current human confirmation instead of legacy AI fallback in both scenes',()=>{

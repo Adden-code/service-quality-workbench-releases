@@ -50,13 +50,13 @@ test('saved new-format descriptions use frozen headers instead of changed curren
  assert.deepEqual({state,snapshot},before);
 });
 
-test('legacy snapshots retain frozen 22/43-column guidance and frozen extension counts',async()=>{
+test('legacy snapshots describe added identities and retain frozen extension counts',async()=>{
  const state=await systemState(2),snapshot=reportFixture().snapshot;
  snapshot.extensions={headers:['Frozen extra'],standards:['']};
  const before=structuredClone(snapshot);
  for(const language of ['zh','en']){
   const html=render(state,snapshot,language);
-  assert.match(html,language==='zh'?/原始22列.*固定43列.*保留1个原始扩展列/:/22 original columns.*first 43 columns.*1 unchanged original extension columns/);
+  assert.match(html,language==='zh'?/原始22列.*共46列.*保留1个原始扩展列/:/22 original columns.*first 46 columns.*1 unchanged original extension columns/);
  }
  delete snapshot.extensions;
  for(const language of ['zh','en'])assert.match(render(state,snapshot,language),language==='zh'?/保留0个原始扩展列/:/0 unchanged original extension columns/);
