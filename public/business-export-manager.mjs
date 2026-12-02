@@ -295,6 +295,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     finally{if(current(version,options)){model.downloading=false;render();}}
   }
   return{
+    caseLibrarySaved(){model.notice=message('优秀回复库已更新。新生成报告会引用新案例；已保存报告的引用不变。','Excellent reply library updated. New reports use the updated library; saved reports retain their references.');render();},
     view(state,ui){const options=selection();if(model.result&&matches(model.job,options))markStale(model.result.snapshot);const scopedModel=model.historyTaskId&&model.historyTaskId!==options.taskId?emptyModel():model;return businessExportView(state,ui,scopedModel.job&&!matches(scopedModel.job,options)?{...scopedModel,job:null,result:null,nodeDetail:null,stale:false,translationJob:null,translationResult:null,translationError:'',notice:''}:scopedModel);},
     setActive(value){const next=!!value;if(disposed)return;if(next===active){if(active&&hydratedKey!==keyOf(selection())){invalidate();authorizedDerivedBases.clear();model.busy=false;model.downloading=false;void hydrate({restore:false});}return;}active=next;if(!active){invalidate();authorizedDerivedBases.clear();model.busy=false;model.downloading=false;model.loading=false;model.historyLoading=false;return;}void hydrate();},
     async handleAction(action,button){

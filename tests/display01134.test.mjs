@@ -26,12 +26,12 @@ test('standard names resolve both current ruleCounts keys and frozen legacy name
  for(const [id,name,en] of [['EC-TARGET','针对性及批次重复','Reply targeting'],['EC-STEPS','操作步骤结构','Reply structure'],['EC-PRIVACY','公开回复隐私','Reply compliance'],['EC-TARGET','模板化回复','Reply targeting']])assert.equal(builtinDisplayName({ruleId:id,name,count:5}),en);
  assert.equal(builtinDisplayName({id:'EC-TARGET',title:'Custom unrelated name'}),null);
 });
-test('report separates pending blockers and true undetermined and explains positive-only VOC',()=>{
+test('report presentation removes pending cards while retaining frozen blocked and undetermined data',()=>{
  const {snapshot,enrichment}=sceneReportFixture('ecommerce',3);enrichment.vocItems=[];snapshot.records.forEach(r=>r.evaluationType='好评正向');
  snapshot.executionSnapshot.configuration.aggregatePolicy='legacy';
  snapshot.records[0].routing={needsReview:true};snapshot.records[0].final.forEach(r=>{r.source='pending_human';r.verdict='待判定';});
  snapshot.records[1].final.forEach(r=>{r.source='ai_final';r.verdict='无法判定';});
- for(const language of ['zh','en']){const html=buildSceneReportHtml(snapshot,enrichment,{language});assert.match(html,language==='en'?/Still requiring human review/:/仍需人工处理/);assert.match(html,language==='en'?/Undetermined/:/无法判定/);assert.match(html,/pending-review-warning/);assert.match(html,/voc-empty/);assert.doesNotMatch(html,/Without a determined verdict|未形成确定结论/);}
+ for(const language of ['zh','en']){const html=buildSceneReportHtml(snapshot,enrichment,{language});assert.doesNotMatch(html,language==='en'?/Still requiring human review/:/仍需人工处理/);assert.doesNotMatch(html,/pending-review-warning/);assert.equal(snapshot.records[0].routing.needsReview,true);assert.equal(snapshot.records[1].final[0].verdict,'无法判定');assert.doesNotMatch(html,/Without a determined verdict|未形成确定结论/);}
 });
 test('effective AI, human override and hard blockers remain distinct in report snapshots',async()=>{
  const {state}=await reviewFixture01131();const task=state.tasks[0],s=state.sessions[0];task.reviewPolicy=structuredClone(DEFAULT_EFFECTIVE_REVIEW_POLICY);s.reviewPolicy=structuredClone(task.reviewPolicy);s.aiDecision=deriveAIDecision(s,s.reviewPolicy,{at:REVIEW_AT,basis:task.basisSnapshot});

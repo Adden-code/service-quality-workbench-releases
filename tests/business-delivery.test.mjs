@@ -12,7 +12,7 @@ const ai=(session,verdicts=Array(5).fill('符合'))=>{
  session.aiResults=EC_RULE_IDS.map((ruleId,index)=>({ruleId,verdict:verdicts[index],reason:`合成${ruleId}判定理由`,evidence:[],referenceIds:[]}));
 };
 function fixture(rows=[sourceRow()]){
- const {state}=publishedFixture(rows);state.tasks[0].aiRun={id:'delivery-ai',inspectionAt:cutoff};return state;
+ const {state}=publishedFixture(rows);delete state.tasks[0].reviewPolicy;for(const session of state.sessions){delete session.reviewPolicy;delete session.aiDecision;}state.tasks[0].aiRun={id:'delivery-ai',inspectionAt:cutoff};return state;
 }
 const snapshot=(state,options={})=>createBusinessDeliverySnapshot(state,{taskId:state.tasks[0].id,now:'2026-11-04T09:00:00+08:00',...options});
 const rowWith=(row,change)=>{const value=sourceRow({row});change(value.ecommerce.raw);return value;};

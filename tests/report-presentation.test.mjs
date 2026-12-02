@@ -58,16 +58,16 @@ test('presentation helpers escape data and accept rich table cells only from con
   assert.match(html,/\[object Object\]/);assert.doesNotMatch(html,/<(?:script|svg|iframe)\b/);
 });
 
-test('all six report views use the same offline G presentation and three primary metadata rows',()=>{
+test('report views retain offline presentation; EC removes conclusion policy and audit footer',()=>{
   for(const fixture of fixtures())for(const language of ['zh','en']){
     const {snapshot,enrichment}=fixture,before=JSON.stringify(fixture),html=buildBusinessReportHtml(snapshot,enrichment,language==='en'?translatedOptions(snapshot,enrichment):{});
     assert.match(html,/class="report-banner"/);
     assert.match(html,/class="meta meta-primary"/);
     const primary=html.match(/<dl class="meta meta-primary">([\s\S]*?)<\/dl>/)?.[1]||'';
-    assert.equal((primary.match(/<dt>/g)||[]).length,3);
+    assert.equal((primary.match(/<dt>/g)||[]).length,snapshot.deliveryType==='consultation-v1'?3:2);
     assert.match(html,/class="meta meta-supporting"/);
-    assert.match(html,/class="rate-comparison"/);assert.match(html,/class="case-findings"/);assert.match(html,/class="direction"/);assert.match(html,/class="actions"/);assert.match(html,snapshot.deliveryType==='consultation-v1'?/class="voc-invalid"/:/class="note voc-exclusions"/);
-    assert.match(html,/<footer class="report-footer"><h2>(?:附注|Notes)<\/h2>/);
+    if(snapshot.deliveryType==='consultation-v1')assert.match(html,/class="rate-comparison"/);else assert.doesNotMatch(html,/class="rate-comparison"/);assert.match(html,/class="case-findings"/);assert.match(html,/class="direction"/);assert.match(html,/class="actions"/);assert.match(html,snapshot.deliveryType==='consultation-v1'?/class="voc-invalid"/:/class="note voc-exclusions"/);
+    if(snapshot.deliveryType==='consultation-v1')assert.match(html,/<footer class="report-footer"><h2>(?:附注|Notes)<\/h2>/);else assert.doesNotMatch(html,/<footer/);
     for(const color of ['#f0f3f8','#1f3864','#2f5496','#f6f8fc','#fdf1f2','#c0392b','#d5e0f0','#e3e9f3','#eaf0fa','#1e8e3e','#b58a2b','#fdecea','#f4f6fa','#eef4ff'])assert.ok(html.includes(color),color);
     assert.match(html,/max-width:1100px/);assert.match(html,/border-radius:12px/);assert.match(html,/rgba\(0,0,0,\.06\)/);assert.match(html,/@page\{size:A4/);assert.match(html,/@media print/);
     assert.doesNotMatch(html,/<(?:svg|script|link|iframe|img)\b|@import|url\s*\(/i);
@@ -87,13 +87,13 @@ test('failure badges directions and translations have explicit copyable labels i
   }
 });
 
-test('rate comparisons append to the existing check table and preserve its denominators',()=>{
+test('EC check table is compact while consultation comparison columns and denominators remain frozen',()=>{
   for(const {snapshot,enrichment}of fixtures())for(const language of ['zh','en']){
     const html=buildBusinessReportHtml(snapshot,enrichment,language==='en'?translatedOptions(snapshot,enrichment):{}),consultation=snapshot.deliveryType==='consultation-v1',id=language==='en'?'dimension-results':consultation?'dimension-results':'check-results',body=section(html,id),rows=consultation?snapshot.metrics.dimensionStats:snapshot.metrics.ruleStats;
     const headers=body.match(/<thead>([\s\S]*?)<\/thead>/)?.[1]||'';
-    assert.equal((headers.match(/<th\b/g)||[]).length,language==='en'?9:8);
-    assert.equal((body.match(/class="rate-comparison"/g)||[]).length,rows.length);
-    for(const row of rows)for(const value of [row.ai.denominator,row.final.denominator,row.final.failed,row.final.pending])assert.ok(body.includes(`>${value}</td>`),`${id}: ${value}`);
+    assert.equal((headers.match(/<th\b/g)||[]).length,consultation?(language==='en'?9:8):4);
+    assert.equal((body.match(/class="rate-comparison"/g)||[]).length,consultation?rows.length:0);
+    for(const row of rows)for(const value of (consultation?[row.ai.denominator,row.final.denominator,row.final.failed,row.final.pending]:[row.final.passed,row.final.failed]))assert.ok(body.includes(`>${value}</td>`),`${id}: ${value}`);
   }
 });
 
@@ -108,7 +108,7 @@ test('single column case findings retain existing formatted reasons and evidence
     assert.doesNotMatch(body,/<thead><tr><th scope="col">(?:检核维度|检查项 \/ 所属维度)/);
     assert.match(html,/\.case-text\{display:grid;grid-template-columns:1fr;/);
     if(snapshot.deliveryType==='consultation-v1'){assert.match(body,/第20轮|>20<\//);assert.match(body,/AI初判/);assert.match(body,/需求承接/);assert.match(body,/Please contact the store directly\./);}
-    else{assert.ok(body.includes(record.raw22[8]));assert.ok(body.includes(record.raw22[9]));assert.match(body,/原表历史人工参考/);}
+    else{assert.ok(body.includes(record.raw22[8]));assert.ok(body.includes(record.raw22[9]));assert.doesNotMatch(body,/class="finding-source"/);}
   }
 });
 

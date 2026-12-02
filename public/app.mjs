@@ -61,6 +61,7 @@ import {createPendingResolutionManager} from './pending-resolution-manager.mjs';
 import {createQualityInsightsManager} from './quality-insights-ui.mjs';
 import {modelConnectionBadge} from './model-ui.mjs';
 import {createBusinessExportManager} from './business-export-manager.mjs';
+import {openExcellentCaseLibrary} from './excellent-case-library-ui.mjs';
 import {businessTasks} from './business-export-view.mjs';
 import {handleTaskRuleSelectionChange,handleTaskRuleSelectionAction,captureTaskRuleViewport,restoreTaskRuleViewport} from './task-rule-selection-ui.mjs';
 import {requiresHumanReview,reviewQueueBreakdown,isAIFinal,isDefaultEffectivePolicy} from './ai-triage.mjs';
@@ -618,6 +619,7 @@ document.addEventListener('click',async event=>{
     if(['cleaning-finish','ec-conversion-run'].includes(action)&&importDraftManager.eligible(dialog))await importDraftManager.save(dialog);
     if(await cleaningManager.action(action,button))return;
     if(await contentTranslations.handleAction(action,button))return;
+    if(action==='business-case-library'){await openExcellentCaseLibrary({token:()=>workspace.token,language:getLocale(),onSaved:()=>businessExportManager.caseLibrarySaved()});return;}
     if(await businessExportManager.handleAction(action,button))return;
     if(handleTaskReportAction(action,action.startsWith('completion-')?ui.reviewTaskId:id,{ui,navigate:go,state}))return;
     if(await workflowManager.handleAction(action,button))return;

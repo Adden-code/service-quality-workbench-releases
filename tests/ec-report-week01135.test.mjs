@@ -42,7 +42,7 @@ test('new EC snapshots freeze the inspection week across later report dates and 
  const before=structuredClone(state),first=createBusinessDeliverySnapshot(state,{taskId:task.id,now:'2026-11-21T10:00:00+08:00'}),later=createBusinessDeliverySnapshot(state,{taskId:task.id,now:'2026-12-02T10:00:00+08:00'});
  assert.deepEqual(first.inspectionPeriod,later.inspectionPeriod);assert.equal(first.taskCreatedAt,task.createdAt);assert.equal(ecReportSamplingPeriod(later),'W47');assert.deepEqual(state,before);
  assert.deepEqual(later.ecReportMetadata,task.ecReportMetadata);assert.equal(later.records[0].raw22[1],'Original source period');
- for(const language of ['zh','en']){const html=buildBusinessReportHtml(later,{}, {language});assert.match(banner(html),/W47/);assert.doesNotMatch(banner(html),/Historical manual period|Original source period/);assert.match(html,/Historical manual period/);}
+ for(const language of ['zh','en']){const html=buildBusinessReportHtml(later,{}, {language});assert.match(banner(html),/W47/);assert.doesNotMatch(banner(html),/Historical manual period|Original source period/);assert.doesNotMatch(html,/<footer/);assert.ok(ecReportMetadataAuditRows(later).some(row=>row[1]==='Historical manual period'));}
  const audit=ecReportMetadataAuditRows(later);assert.ok(audit.some(row=>row[1]==='task.aiRun.inspectionAt'));assert.ok(audit.some(row=>row[1]==='2026-W47'));
  const stored=structuredClone(later);task.aiRun.inspectionAt='2026-12-01T10:00:00+08:00';assert.deepEqual(later,stored);assert.equal(ecReportSamplingPeriod(later),'W47');
 });

@@ -24,7 +24,7 @@ test('01120 old saved completed reports retain legacy labels and unchanged job/s
  const id='cluster-legacy-saved';await f.service.create({jobId:id,taskId:f.taskId});await f.service.waitForIdle();await f.service.close();
  // Construct a pre-upgrade fixture only inside this test's isolated temp store.
  const dir=path.join(f.dir,'report-jobs',id),snapshotPath=path.join(dir,'snapshot.json'),jobPath=path.join(dir,'job.json'),savedSnapshot=JSON.parse(await fs.readFile(snapshotPath,'utf8')),savedJob=JSON.parse(await fs.readFile(jobPath,'utf8'));
- delete savedSnapshot.reportClusterPolicy;delete savedJob.reportClusterPolicy;const fingerprint=structuredClone(savedSnapshot);delete fingerprint.createdAt;
+ delete savedSnapshot.reportClusterPolicy;delete savedJob.reportClusterPolicy;delete savedJob.creationFingerprint;const fingerprint=structuredClone(savedSnapshot);delete fingerprint.createdAt;
  const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}':JSON.stringify(value);
  savedJob.snapshotFingerprint=createHash('sha256').update(canonical(fingerprint)).digest('hex');await fs.writeFile(snapshotPath,JSON.stringify(savedSnapshot));await fs.writeFile(jobPath,JSON.stringify(savedJob));
  const files=await fs.readdir(dir),before=new Map(await Promise.all(files.map(async name=>[name,await fs.readFile(path.join(dir,name),'utf8')])));
@@ -38,7 +38,7 @@ function inputState(){
   s.ecommerce.raw[8]=index===2?'Great quality and useful features.':'The battery stops working.';s.ecommerce.raw[21]='';
   Object.assign(s,ecommerceSourceProjection(s.ecommerce));return s;
  });
- const {state}=publishedFixture(rows),task=state.tasks[0];task.aiRun={id:'quality-before-export',inspectionAt:cutoff,startedAt:cutoff};
+ const {state}=publishedFixture(rows),task=state.tasks[0];delete task.reviewPolicy;for(const session of state.sessions){delete session.reviewPolicy;delete session.aiDecision;}task.aiRun={id:'quality-before-export',inspectionAt:cutoff,startedAt:cutoff};
  for(const [i,s]of state.sessions.entries()){
   s.aiExecution={status:'completed',runId:task.aiRun.id};s.aiResults=[timeJudgment(s,{basis:task.basisSnapshot,inspectionAt:cutoff}),...EC_RULE_IDS.filter(id=>id!=='EC-TIME').map(ruleId=>({ruleId,verdict:i===0&&ruleId==='EC-TEXT'?'不符合':'符合',reason:i===0?'The reply has a spelling error.':'已按冻结口径检查',evidence:[1,2],referenceIds:[]}))];
  }
