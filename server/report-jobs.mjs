@@ -1,4 +1,5 @@
 import {activeDesktopJobCount} from './desktop-activity.mjs';
+import {createExcellentCaseLibrary,freezeExcellentCaseReferences} from './excellent-case-library.mjs';
 import {nativeExecutionContext} from './native-language-execution.mjs';
 import {nativeDisplayProjection,nativeTaskFromDelivery,assertNativeDeliveryLanguage} from './native-delivery.mjs';
 import {assertNativeReportCoverage,nativeReportMessages,parseNativeReportEnrichment,nativeReportWireValue,nativeReportRetryFeedback} from './native-report-language.mjs';
@@ -8,7 +9,7 @@ import {deliveryUnitProgress,projectIncompleteDelivery,adoptIncompleteDelivery} 
 import {REPORT_CLUSTER_POLICY,hasReportClusterPolicy,buildReportIssueClusters} from '../public/report-issue-clusters.mjs';
 import {createJobScheduler,validJobConcurrency,serialOperations,interleaveReportUnits} from './bounded-job-scheduler.mjs';
 import {validatePartialReportResult,rebuildValidatedReportAudit} from './report-enrichment.mjs';
-const reportVocKind=(snapshot,id)=>{const a=snapshot.sceneAudit?.find(a=>a.id===id);return a?.review?.classification?.runId===a?.execution?.runId?a?.review?.classification?.vocKind:a?.capabilities?.outputs?.ecommerceClassification?.value?.vocKind;};
+import {frozenEcReportVoice,ecReportVocAnalysisRecords} from '../public/ec-report-voc.mjs';
 import {createHash} from 'node:crypto';
 import {isVoidedTask} from '../public/task-lifecycle.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -57,7 +58,7 @@ function plan(snapshot,configFingerprint){
   chunks(selected.map(row=>({id:row.id,reason:row.final.find(item=>(item.ruleId||item.id)===rule.id).reason,comment:row.raw22[8],reply:row.raw22[9]})),{maxChars:100000}).forEach((items,index)=>add('issueClusters',`${rule.shortLabel||rule.label}原因 ${index+1}`,{ruleId:rule.id,recordIds:items.map(item=>item.id)}));
  }
  const profile=snapshot.executionSnapshot?.configuration.basis.executionProfile==='ec-business-v1';
- const voc=snapshot.records.filter(row=>(profile?['好评负向','中评','差评']:['好评负向','中评']).includes(row.evaluationType)&&row.raw22[8].trim()&&(!profile||!['strong-negative','none'].includes(reportVocKind(snapshot,row.id))));
+ const voc=profile?ecReportVocAnalysisRecords(snapshot):snapshot.records.filter(row=>row.raw22[8].trim()&&['好评负向','中评'].includes(row.evaluationType));
  chunks(voc.map(row=>({id:row.id,comment:row.raw22[8]})),{maxChars:100000}).forEach((items,index)=>add('voc',`用户原声 ${index+1}`,{recordIds:items.map(item=>item.id)}));
  return{translations,units};
 }
@@ -77,9 +78,10 @@ async function abortable(operation,signal){if(signal.aborted)throw Object.assign
 
 // This default applies only when creating a job; saved jobs without the field
 // continue using their original two-worker fallback in summary and execution.
-export async function createReportJobs({dataDir,store,modelConfig,client,traceStore,maxAttempts=2,retryDelayMs=500,concurrency=4,onError=()=>{}}={}){
+export async function createReportJobs({dataDir,store,modelConfig,client,traceStore,excellentCaseLibrary,maxAttempts=2,retryDelayMs=500,concurrency=4,onError=()=>{}}={}){
  if(!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>3)throw new TypeError('Invalid report attempt budget.');
  if(!validJobConcurrency(concurrency))throw new TypeError('Report concurrency must be an integer from 2 to 4.');
+ const library=excellentCaseLibrary||await createExcellentCaseLibrary({dataDir});
  const files=await createReportJobStore({dataDir}),jobs=new Map(),snapshots=new Map(),outputs=new Map(),active=new Map();let closing=false,closePromise=null,serialTail=Promise.resolve(),pendingOperations=0;
  const serial=operation=>{pendingOperations++;const next=serialTail.then(operation).finally(()=>{pendingOperations--;});serialTail=next.catch(()=>{});return next;};
  const persist=async job=>{job.updatedAt=now();await files.save(job);};
@@ -168,7 +170,7 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
   const byId=new Map(snapshot.records.map(row=>[row.id,row])),best=new Map();for(const item of excellent)if(!best.has(item.id)||item.score>best.get(item.id).score)best.set(item.id,item);
   const excellentCases=[...best.values()].sort((a,b)=>b.score-a.score||(byId.get(a.id)?.sourceRow||0)-(byId.get(b.id)?.sourceRow||0)).slice(0,5);
   const combined=new Map();for(const cluster of clusters){const key=cluster.ruleId+'\0'+cluster.label.trim().toLowerCase();if(!combined.has(key))combined.set(key,{...cluster,memberIds:[]});const group=combined.get(key);group.memberIds=[...new Set([...group.memberIds,...cluster.memberIds])];}
-  if(snapshot.executionSnapshot?.configuration.basis.executionProfile==='ec-business-v1')for(const row of snapshot.records){if(reportVocKind(snapshot,row.id)==='strong-negative'){const a=snapshot.sceneAudit.find(a=>a.id===row.id),e=a.capabilities?.outputs?.ecommerceClassification?.evidence||[];vocItems.push({id:row.id,valid:false,vocKind:'strong-negative',scene:programText('强烈负面情绪'),painPoint:'',reason:programText('明确负面态度，纳入负面VOC；不归具体问题类型。'),evidenceQuote:e.map(x=>x.quote).join('\n')||row.raw22[8]});}}
+  if(snapshot.executionSnapshot?.configuration.basis.executionProfile==='ec-business-v1')for(const row of snapshot.records){const voice=frozenEcReportVoice(snapshot,row);if(voice.group==='negative'&&voice.vocKind==='strong-negative')vocItems.push({id:row.id,valid:false,vocKind:'strong-negative',scene:programText('强烈负面情绪'),painPoint:'',reason:programText('明确负面态度，纳入负面VOC；不归具体问题类型。'),evidenceQuote:row.raw22[8]});}
   const enrichment={targetLang:snapshot.targetLang,status:job.status,generatedAt:job.updatedAt,translations,excellentCases,...(hasReportClusterPolicy(snapshot)?buildReportIssueClusters(snapshot,clusters):{issueClusters:[...combined.values()]}),vocItems,warnings,translationStats:{totalTexts:prepared.translations.size,completedTexts,failedTexts,pendingTexts,affectedRecords:failed.size,missingRecords:missing.size,missingCells},analysisComplete:!job.units.some(unit=>unit.kind!=='translation'&&unit.status!=='completed')};
   return{snapshot:copy(snapshot),enrichment,job:summary(job)};
  }
@@ -266,15 +268,25 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
    let snapshot;try{const original=isConsultationTask(doc.state,task)?await loadConsultationOriginal({state:doc.state,task,store}):undefined;snapshot=createBusinessDeliverySnapshot(doc.state,{taskId:input.taskId,conclusionMode:input.conclusionMode??'combined',targetLang,roleEvidenceMode:input.roleEvidenceMode,original,now:now()});if(nativeDisplay)snapshot.nativeDisplay=nativeDisplay;}catch(error){throw new ReportJobError(error.message);}
    // Stamp only newly created report snapshots. Never backfill saved jobs.
    snapshot.reportClusterPolicy=REPORT_CLUSTER_POLICY;
-   const signature=fingerprint(snapshot);
-   if(jobs.has(id)){const old=find(id);if(old.snapshotFingerprint!==signature)throw new ReportJobError('相同任务标识对应不同来源或口径，不能覆盖；请重新生成。',409);return{...summary(await visibleJob(old)),reused:true};}
+   const sourceSignature=fingerprint(snapshot);
+   if(jobs.has(id)){const old=find(id),oldSnapshot=copy(await snapshotOf(old));delete oldSnapshot.excellentCaseLibrary;if(fingerprint(oldSnapshot)!==sourceSignature)throw new ReportJobError('相同任务标识对应不同来源或口径，不能覆盖；请重新生成。',409);return{...summary(await visibleJob(old)),reused:true};}
+   const catalog=await library.read();
+   // Deduplicate before random selection. A new catalog revision permits a new
+   // report, while retries of a saved job retain their original selected cases.
+   const creationFingerprint=hash({sourceSignature,libraryRevision:catalog.revision});
    // Serialized with creation: different tabs/request IDs must share the same frozen delivery.
    // The established fingerprint includes source, conclusions, language and frozen configuration;
    // only generation time is excluded. Existing snapshots and their hashes are never rewritten.
-   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&job.snapshotFingerprint===signature).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
+   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&job.creationFingerprint===creationFingerprint).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
    if(existing)return{...summary(await visibleJob(existing)),reused:true};
+   // Report language remains a display choice. Freeze both language groups now,
+   // so switching the rendered language cannot randomly select a new example.
+   const byLanguage=Object.fromEntries(['zh','en'].map(language=>[language,freezeExcellentCaseReferences(catalog,{language})]));
+   snapshot.excellentCaseLibrary={...byLanguage[snapshot.targetLang]||byLanguage.zh,byLanguage};
+   const signature=fingerprint(snapshot);
    const config=modelConfig.getPrivate(),saved=modelConfigSnapshot(config),configFingerprint=modelConfigFingerprint(config),prepared=plan(snapshot,configFingerprint),createdAt=now();
    const job={schemaVersion:1,id,...(nativeLanguage?{nativeLanguage}:{}),reportClusterPolicy:snapshot.reportClusterPolicy,concurrency:input.concurrency??concurrency,taskId:input.taskId,taskName:snapshot.taskName,createdAt,updatedAt:createdAt,status:'running',phase:'snapshot',completedAt:null,sourceRevision:doc.revision??null,snapshotFingerprint:signature,options:{conclusionMode:snapshot.conclusionMode,targetLang:snapshot.targetLang,...(input.reportLanguage?{reportLanguage:input.reportLanguage}:{}),...(snapshot.roleEvidenceMode===CONVERSATION_UNVERIFIED?{roleEvidenceMode:CONVERSATION_UNVERIFIED}:{})},modelConfig:saved,modelConfigFingerprint:configFingerprint,units:prepared.units,traceRunIds:[],round:1,resumeCount:0,...(snapshot.deliveryType==='consultation-v1'?{planVersion:consultationReportPlanVersion(snapshot)}:{})};
+   job.creationFingerprint=creationFingerprint;
    // Reserve the deliverable in the workspace serial queue before writing its frozen output.
    // This closes the race with task invalidation; a failed file write remains conservatively logged.
    if(store.updateTaskLifecycle)await store.updateTaskLifecycle([input.taskId],'deliverable',{deliveryId:id,kind:'business-report'});

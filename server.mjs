@@ -23,6 +23,7 @@ import {createAiService} from './server/ai-service.mjs';
 import {createWorkflowTraceStore} from './server/workflow-traces.mjs';
 import {createSpringAiFetch} from './server/spring-ai-bridge.mjs';
 import {createReportJobs} from './server/report-jobs.mjs';
+import {createExcellentCaseLibrary} from './server/excellent-case-library.mjs';
 import {createTranslationJobs} from './server/translation-jobs.mjs';
 import {createAdminDraftStore} from './server/admin-draft-store.mjs';
 import {findScenario,isSceneKey} from './public/scenarios.mjs';
@@ -62,10 +63,10 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
   let recovery;try{recovery=await createWorkspaceRestore({dataDir:resolvedData,nativeLanguageStage});}catch(error){error.path??='.workspace-control.lock';throw await auditStartupRefusal(resolvedData,error);}
   let store,nativePilotBundle=null,builtinUpgrade={status:'current'},token=randomBytes(32).toString('hex'),startupMaintenancePending=true;
   const readWorkspaceUsage=createWorkspaceUsageReader(resolvedData);
-  let config,ai,traces,reportJobs,translationJobs,importDrafts,adminDrafts,rawStructureJobs,serverClosing=false,maintenance=false,unavailable=false,inflight=0,mutationEpoch=0,preview=null;const connectionTests=new Set();
-  async function closeServices(){await Promise.all([ai?.close(),reportJobs?.close(),translationJobs?.close(),rawStructureJobs?.close()]);await adminDrafts?.close();await importDrafts?.close();await traces?.close();await store?.close();}
+  let config,ai,traces,reportJobs,excellentCaseLibrary,translationJobs,importDrafts,adminDrafts,rawStructureJobs,serverClosing=false,maintenance=false,unavailable=false,inflight=0,mutationEpoch=0,preview=null;const connectionTests=new Set();
+  async function closeServices(){await Promise.all([ai?.close(),reportJobs?.close(),translationJobs?.close(),rawStructureJobs?.close()]);await excellentCaseLibrary?.close();await adminDrafts?.close();await importDrafts?.close();await traces?.close();await store?.close();}
   async function openServices(){
-    transport.clear();store=null;config=null;ai=null;traces=null;reportJobs=null;translationJobs=null;adminDrafts=null;importDrafts=null;rawStructureJobs=null;
+    transport.clear();store=null;config=null;ai=null;traces=null;reportJobs=null;excellentCaseLibrary=null;translationJobs=null;adminDrafts=null;importDrafts=null;rawStructureJobs=null;
     let openingPath='.workspace.lock';try{
       store=await createWorkspaceStore({dataDir:resolvedData,catalogSeed,sceneSeed,storageMode,nativeLanguageStage,...(fsOps?{fsOps}:{})});
       openingPath='workflow-runs/.workflow.lock';
@@ -82,7 +83,8 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
       }
       if(nativeLanguageStage<2&&workspaceLanguage(store.transportSnapshot().state)?.mode==='native-v1'&&store.transportSnapshot().state.tasks.length)languageError('NATIVE_LANGUAGE_STAGE_PENDING','This stage 1 build cannot execute native tasks from a later-stage workspace. Restore its pre-upgrade backup or use the matching later build.');
       if(nativeLanguageStage>=2)for(const task of store.transportSnapshot().state?.tasks||[])if(task.executionSnapshot?.languageExecution)await store.readNativeMaterial(task);
-      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData,initialDefaults:factoryModelDefaults,bootstrapFile:path.join(project,'resources/model-bootstrap.internal.json')});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
+      excellentCaseLibrary=await createExcellentCaseLibrary({dataDir:resolvedData});
+      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData,initialDefaults:factoryModelDefaults,bootstrapFile:path.join(project,'resources/model-bootstrap.internal.json')});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,excellentCaseLibrary});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
     }
     catch(error){error.path??=openingPath;await closeServices();throw error;}
   }
@@ -318,6 +320,16 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);requireMutation('application/json');if(serverClosing)throw new WorkspaceError('服务正在关闭，无法生成结构化产物。',503);const input=await parseJson(8192);
         if(pathname==='/api/raw-structure-jobs'){await assertTaskNotVoided(input.taskId);await json(res,202,{job:await rawStructureJobs.create(input)});return;}
         const match=pathname.match(/^\/api\/raw-structure-jobs\/([^/]+)\/(pause|resume|retry)$/);if(!match)throw new WorkspaceError('结构化任务操作不存在。',404);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length)throw new WorkspaceError('结构化任务操作不接收额外参数。');await assertTaskNotVoided((await rawStructureJobs.get(match[1])).taskId);await json(res,200,{job:await rawStructureJobs[match[2]](match[1])});return;
+      }
+      if(pathname==='/api/excellent-case-library'){
+        if(req.method==='GET'){
+          if(req.headers.origin!==undefined&&req.headers.origin!==origin)throw new WorkspaceError('案例库仅允许当前页面读取。 / Library access requires the current page.',403);
+          const provided=req.headers['x-workspace-token'];if(typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)||!timingSafeEqual(Buffer.from(provided),Buffer.from(token)))throw new WorkspaceError('工作区令牌无效，请刷新页面。 / Invalid workspace token; refresh the page.',403);
+          const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new WorkspaceError('Invalid library page.');
+          const library=await excellentCaseLibrary.read();await json(res,200,{schemaVersion:1,revision:library.revision,total:library.cases.length,offset,cases:library.cases.slice().reverse().slice(offset,offset+50)});return;
+        }
+        if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);
+        requireMutation('application/json');const result=await excellentCaseLibrary.upload(await parseJson(8*1024*1024));await json(res,200,{revision:result.revision,total:result.cases.length,reused:result.reused,uploadId:result.uploadId,added:result.added});return;
       }
       if(pathname==='/api/report-jobs'||pathname.startsWith('/api/report-jobs/')){
         if(req.method==='GET'){

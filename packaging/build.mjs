@@ -12,6 +12,7 @@ payloadFiles.push('server/raw-inspection.mjs','server/raw-source.mjs','server/ra
 payloadFiles.push('server/workspace-usage.mjs','server/workspace-archive.mjs','server/workspace-restore.mjs','server/task-deletion.mjs','server/rule-calibration.mjs');
 payloadFiles.push('server/workspace-transport.mjs','server/bounded-job-scheduler.mjs','server/startup-builtin-upgrade.mjs','server/delivery-progress.mjs','server/desktop-activity.mjs');
 payloadFiles.push('server/startup-maintenance.mjs');
+payloadFiles.push('server/excellent-case-library.mjs');
 payloadFiles.push('server/native-language-materials.mjs','server/workspace-language-service.mjs','server/native-language-execution.mjs');
 payloadFiles.push('server/native-route-stage.mjs','server/native-pilot-materials.mjs','server/model-bootstrap.mjs');
 payloadFiles.push('server/native-delivery.mjs','server/native-report-language.mjs');
