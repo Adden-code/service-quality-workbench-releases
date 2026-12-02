@@ -270,23 +270,24 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
    snapshot.reportClusterPolicy=REPORT_CLUSTER_POLICY;
    const sourceSignature=fingerprint(snapshot);
    if(jobs.has(id)){const old=find(id),oldSnapshot=copy(await snapshotOf(old));delete oldSnapshot.excellentCaseLibrary;if(fingerprint(oldSnapshot)!==sourceSignature)throw new ReportJobError('相同任务标识对应不同来源或口径，不能覆盖；请重新生成。',409);return{...summary(await visibleJob(old)),reused:true};}
-   const catalog=await library.read();
+   // The uploaded-reply library belongs to EC reports. Consultation reports
+   // retain their established snapshots and fingerprint-only deduplication.
+   const catalog=snapshot.deliveryType!=='consultation-v1'?await library.read():null;
    // Deduplicate before random selection. A new catalog revision permits a new
    // report, while retries of a saved job retain their original selected cases.
-   const creationFingerprint=hash({sourceSignature,libraryRevision:catalog.revision});
+   const creationFingerprint=catalog?hash({sourceSignature,libraryRevision:catalog.revision}):null;
    // Serialized with creation: different tabs/request IDs must share the same frozen delivery.
    // The established fingerprint includes source, conclusions, language and frozen configuration;
    // only generation time is excluded. Existing snapshots and their hashes are never rewritten.
-   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&job.creationFingerprint===creationFingerprint).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
+   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&(catalog?job.creationFingerprint===creationFingerprint:job.snapshotFingerprint===sourceSignature)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
    if(existing)return{...summary(await visibleJob(existing)),reused:true};
    // Report language remains a display choice. Freeze both language groups now,
    // so switching the rendered language cannot randomly select a new example.
-   const byLanguage=Object.fromEntries(['zh','en'].map(language=>[language,freezeExcellentCaseReferences(catalog,{language})]));
-   snapshot.excellentCaseLibrary={...byLanguage[snapshot.targetLang]||byLanguage.zh,byLanguage};
+   if(catalog){const byLanguage=Object.fromEntries(['zh','en'].map(language=>[language,freezeExcellentCaseReferences(catalog,{language})]));snapshot.excellentCaseLibrary={...byLanguage[snapshot.targetLang]||byLanguage.zh,byLanguage};}
    const signature=fingerprint(snapshot);
    const config=modelConfig.getPrivate(),saved=modelConfigSnapshot(config),configFingerprint=modelConfigFingerprint(config),prepared=plan(snapshot,configFingerprint),createdAt=now();
    const job={schemaVersion:1,id,...(nativeLanguage?{nativeLanguage}:{}),reportClusterPolicy:snapshot.reportClusterPolicy,concurrency:input.concurrency??concurrency,taskId:input.taskId,taskName:snapshot.taskName,createdAt,updatedAt:createdAt,status:'running',phase:'snapshot',completedAt:null,sourceRevision:doc.revision??null,snapshotFingerprint:signature,options:{conclusionMode:snapshot.conclusionMode,targetLang:snapshot.targetLang,...(input.reportLanguage?{reportLanguage:input.reportLanguage}:{}),...(snapshot.roleEvidenceMode===CONVERSATION_UNVERIFIED?{roleEvidenceMode:CONVERSATION_UNVERIFIED}:{})},modelConfig:saved,modelConfigFingerprint:configFingerprint,units:prepared.units,traceRunIds:[],round:1,resumeCount:0,...(snapshot.deliveryType==='consultation-v1'?{planVersion:consultationReportPlanVersion(snapshot)}:{})};
-   job.creationFingerprint=creationFingerprint;
+   if(catalog)job.creationFingerprint=creationFingerprint;
    // Reserve the deliverable in the workspace serial queue before writing its frozen output.
    // This closes the race with task invalidation; a failed file write remains conservatively logged.
    if(store.updateTaskLifecycle)await store.updateTaskLifecycle([input.taskId],'deliverable',{deliveryId:id,kind:'business-report'});

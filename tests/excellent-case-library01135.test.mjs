@@ -14,6 +14,7 @@ import {createBusinessState} from '../public/domain.mjs';
 import {createCatalog} from '../public/catalog.mjs';
 import {createWorkbenchServer} from '../server.mjs';
 import {publishedFixture,sourceRow} from './v21-runtime-fixtures.mjs';
+import {consultationRuntimeFixture} from './consultation-runtime-fixture.mjs';
 
 const base=path.resolve('outputs/excellent-case-library01135-tests'),sha=value=>createHash('sha256').update(value).digest('hex');
 const cases=(language='en',count=4)=>Array.from({length:count},(_,index)=>({title:language==='en'?`Synthetic example ${index}`:`合成案例 ${index}`,category:language==='en'?'Synthetic support':'合成客服',comment:language==='en'?`Synthetic question ${index}`:`合成问题 ${index}`,reply:language==='en'?`Synthetic useful reply ${index}`:`合成优秀回复 ${index}`,language}));
@@ -65,6 +66,15 @@ test('01135 saved legacy jobs remain readable and byte-identical without adding 
  await service.create({jobId:'legacy',taskId});await service.waitForIdle();await service.close();const jobDir=path.join(dataDir,'report-jobs/legacy'),snapshotFile=path.join(jobDir,'snapshot.json'),jobFile=path.join(jobDir,'job.json'),snapshot=JSON.parse(await fs.readFile(snapshotFile,'utf8')),job=JSON.parse(await fs.readFile(jobFile,'utf8'));delete snapshot.excellentCaseLibrary;delete job.creationFingerprint;
  const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}':JSON.stringify(value);const fingerprint=structuredClone(snapshot);delete fingerprint.createdAt;job.snapshotFingerprint=sha(canonical(fingerprint));await fs.writeFile(snapshotFile,JSON.stringify(snapshot));await fs.writeFile(jobFile,JSON.stringify(job));const before=await Promise.all([snapshotFile,jobFile].map(file=>fs.readFile(file)));
  service=await createReportJobs(options);assert.equal((await service.getResult('legacy')).snapshot.excellentCaseLibrary,undefined);await service.list();assert.deepEqual(await Promise.all([snapshotFile,jobFile].map(file=>fs.readFile(file))),before);
+});
+
+test('01135 consultation jobs retain legacy snapshot deduplication before and after library uploads and restart',async t=>{
+ const dataDir=await directory(t),data=await consultationRuntimeFixture(1),library=await createExcellentCaseLibrary({dataDir});let reads=0;
+ const options={dataDir,store:{read:async()=>({state:structuredClone(data.state),revision:1}),getSource:async()=>({...data.task.source,bytes:data.bytes})},modelConfig:{getPrivate:()=>({configured:false,authMode:'none',baseUrl:'http://127.0.0.1:1/v1',model:'synthetic'})},client:{},excellentCaseLibrary:{read(){reads++;throw new Error('Consultation jobs must not read the EC case library');}}};let service=await createReportJobs(options);t.after(async()=>{await service.close();await library.close();});
+ const first=await service.create({jobId:'np-original',taskId:data.task.id});await service.waitForIdle();const result=await service.getResult(first.id);assert.equal(result.snapshot.deliveryType,'consultation-v1');assert.equal(result.snapshot.excellentCaseLibrary,undefined);
+ const jobFile=path.join(dataDir,'report-jobs/np-original/job.json'),snapshotFile=path.join(dataDir,'report-jobs/np-original/snapshot.json'),job=JSON.parse(await fs.readFile(jobFile,'utf8'));assert.equal(job.creationFingerprint,undefined);const before=await Promise.all([jobFile,snapshotFile].map(file=>fs.readFile(file)));
+ await library.upload(upload());const afterUpload=await service.create({jobId:'np-after-upload',taskId:data.task.id});assert.equal(afterUpload.id,first.id);assert.equal(afterUpload.reused,true);
+ await service.close();service=await createReportJobs(options);await library.upload(upload(cases('zh',1)));const afterRestart=await service.create({jobId:'np-after-restart',taskId:data.task.id,reportLanguage:'en'});assert.equal(afterRestart.id,first.id);assert.equal(afterRestart.reused,true);assert.equal(reads,0);assert.deepEqual(await Promise.all([jobFile,snapshotFile].map(file=>fs.readFile(file))),before);
 });
 
 test('01135 workspace backup and actual restore carry library content and source audit, including restoration of older empty libraries',async t=>{
