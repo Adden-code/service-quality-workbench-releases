@@ -37,7 +37,7 @@ New in 0.11.27
 - The desktop window is the default entry. Startup automatically backs up and publishes newer bundled scenario versions while preserving historical tasks and local maintained settings.
 - New ecommerce tasks restore the exact 0.11.22 v2 targeting policy; the other four EC criteria and uniform 24-hour policy remain unchanged. Historical tasks retain their frozen versions. Repeated source content can be imported into separate tasks; lineage is retained and cross-batch statistics separate repeat imports by default.
 - Fixed menus switch immediately. AI reasons and ecommerce classification reasons use a display-only translation cache for Chinese/English. A cache miss may call the configured translation model. In English mode, the main reason area shows only English translation status until a verified English translation is available; the original AI text remains in the audit area. A cache hit switches immediately; switching language never reruns inspection or overwrites the original reason, verdict or audit history.
-- Optional sampling-period/report-region labels, saved delivery concurrency and review-pane preferences remain available. Labels do not change row sites or timing calculations.
+- The EC sampling period is the ISO week of the system inspection time. Optional report-region labels, saved delivery concurrency and review-pane preferences remain available. Labels do not change row sites or timing calculations.
 
 ${desktopUsageGuide('en')}Clean installation
 1. Install and launch QualityWorkbench.exe. An empty workspace receives 17 NP catalog rules and two published scenario configurations. No rule files or sample conversations are required.
@@ -45,7 +45,7 @@ ${desktopUsageGuide('en')}Clean installation
 3. NP site timing standards start empty; a quality administrator must enter thresholds and evidence. Example 3min/2 queries are not active defaults. Current EC tasks use uniform 24-hour elapsed time without site/type thresholds. Missing required NP standards or source times remain undetermined; other checks continue.
 4. In Model Settings, save and test the approved intranet model connection. Select a scenario, upload a batch, verify its preview, enter a distinct batch name, and choose Chinese/English outputs. Only the selected output languages are frozen in the task.
 5. New EC batches default to effective AI initial judgments: when all five checks complete without mandatory blockers, no confirmation click is required. Saved human changes override AI; confirmation remains optional. Classification failure/uncertainty, risk-marked output repair, unverified evidence and failed inspection still require human handling. Normal successful classification does not block. AI-effective, human-confirmed and human-modified sources are audited separately; AI-effective rows are not human gold-standard samples. A classification change requires reselecting Reply structure only. NP and older tasks retain their frozen review policy. You can choose the prior confirmation/calibration mode when creating a new batch.
-6. Generate and download HTML and Excel. NP has five business sections and 16 child checks plus the derived overall column. EC has six sections and separate comment/reply translations. Both retain original columns and full audit appendices. Translation confidence is separate from inspection confidence.
+6. Generate and download HTML and Excel. NP has five business sections and 16 child checks plus the derived overall column. EC has six sections and separate comment/reply translations. Excel retains original columns and full audit sheets; the EC HTML report omits its audit appendix. Translation confidence is separate from inspection confidence.
 
 Existing workspace upgrade
 On startup, a newer built-in package is automatically published after a complete .sqwb backup, with a system-upgrade audit event and before/after versions. Local site standards, maintained settings, tasks, model settings and saved exports are retained. A failed upgrade leaves the previous workspace available and displays a recovery message. Manual loading remains available in Scenarios > Load new version from installation. Historical task snapshots remain unchanged. Review NP site standards and recalibrate applicability before new production batches. Restore through Backup and recovery with all jobs stopped.
@@ -66,7 +66,7 @@ Retain earlier installers and external data directories. Stop the workbench befo
 • 默认从桌面窗口进入。启动时自动备份并发布内置新版，历史任务与本机维护参数保留。
 • 电商新任务逐字恢复0.11.22 v2针对性口径，其他四项EC及统一24小时口径不变；历史任务保持冻结版本。同内容源文件可再次导入为独立任务，保留来源关联，跨批次统计默认将重复导入分开。
 • 固定菜单即时切换；AI判断理由与电商分类理由通过只读展示译文缓存适配中英文。无缓存时可能调用已配置翻译模型；英文模式的理由主区域仅显示英文翻译状态，获得合格英文译文后再展示，原始AI文本仅在审计区保留；命中缓存即时切换。语言切换不重跑质检，不覆盖原理由、判定或审计。
-• 抽检周期／报告地区选填、交付并发与审核分栏记忆继续保留；显示标签不改变源站点或计时。
+• 电商抽检周期按系统质检时间自动取ISO周号；报告地区选填、交付并发与审核分栏记忆继续保留；地区标签不改变源站点或计时。
 
 ${desktopUsageGuide('zh')}全新安装
 1. 安装并启动QualityWorkbench.exe。空工作区自动装载17条新品目录规则、两个已发布场景配置，无需导入规则或会话示例。
@@ -74,7 +74,7 @@ ${desktopUsageGuide('zh')}全新安装
 3. 新品各站点时效标准首次为空，由质检人员填写阈值与依据，3分钟/2次等示例不自动生效。当前电商新任务统一24小时连续自然时间，不配置站点／类型阈值。必要的新品标准或来源时间缺失时相关项无法判定，其余项继续检核。
 4. 模型设置中保存并测试获准的内网模型。建任务选择场景→上传批次→核对预览→填写可辨识批次名→选择中文/英文输出。语种、规则和运行参数随任务冻结。
 5. 新电商批次默认“AI初判生效”：五项完成且无强制阻断时无需逐行点确认，已保存人工改选优先，确认仍可选。归类失败/无法确定、风险修复标记、证据未核验或检核失败仍须人工处理；正常完成的归类不阻断。AI初判生效、人工确认、人工改判分别留痕，AI生效记录不当作人工标定金标准。改归类后仅需重新点选“操作步骤结构”。新品与旧任务保留冻结审核策略；新建批次时可选回原确认/标定模式。
-6. 生成HTML及Excel：新品五部分，16子项+1整体派生列；电商六部分，评价/回复双翻译列。保留全部源列、固定声明、完整审计附页及译文置信度。翻译置信度与检核置信度分开。
+6. 生成HTML及Excel：新品五部分，16子项+1整体派生列；电商六部分，评价/回复双翻译列。Excel保留全部源列、完整审计附页及译文置信度；电商HTML不再展示审计附注。翻译置信度与检核置信度分开。
 
 已有工作区升级
 完整包启动时检测内置新版，先生成完整.sqwb备份，再发布新规则/场景版本，记录system-upgrade操作者、原因和前后版本；本机站点标准等维护参数、任务、模型设置和已存交付物保留。升级失败显示指引并保留旧工作区。场景管理的“从安装包装载新版”手动入口继续保留；历史任务冻结不变。新任务投入前核对新品站点标准，并重新验证标定适用范围。恢复须在任务停止后通过“备份与恢复”操作。
