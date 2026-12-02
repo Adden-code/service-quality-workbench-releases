@@ -1,4 +1,5 @@
 import {excellentCaseReferenceHtml} from './excellent-case-library-report.mjs';
+import {hasRatingLinkedEcClassification,renderEcReportDistribution} from './ec-report-distribution.mjs';
 import {hasReportClusterPolicy,reportIssueHierarchyHtml} from './report-issue-clusters.mjs';
 import {renderEcReportVoc} from './ec-report-voc.mjs';
 import {ecReportMetadataAuditRows,ecReportSamplingPeriod} from './ec-report-metadata.mjs';
@@ -119,7 +120,7 @@ export function buildBusinessReportHtml(snapshot,enrichment={},options={}){
   const stat=(label,value,detail='',failure=false)=>`<div class="stat${failure?' failure':''}"><span>${verdictHtml(label)}</span><strong>${e(value)}</strong>${detail?`<em>${e(detail)}</em>`:''}</div>`;
   const section=(id,index,title,body)=>`<section class="report-section" id="${id}"><h2><span class="section-number">${String(index).padStart(2,'0')}</span>${e(title)}</h2>${body}</section>`;
   const overview=`<div class="stats">${stat('总数量',metrics.total)}${stat('符合',metrics.passed)}${stat('不符合',metrics.failed,'',true)}${stat('通过率',rate(metrics.passRate))}</div>`;
-  const typeDistribution=textTable(['评价类型','条数','占比'],values(metrics.typeDistribution).map(row=>[row.label||row.type,row.count,rate(row.percentage)]));
+  const typeDistribution=hasRatingLinkedEcClassification(snapshot)?renderEcReportDistribution({snapshot}):textTable(['评价类型','条数','占比'],values(metrics.typeDistribution).map(row=>[row.label||row.type,row.count,rate(row.percentage)]));
   const ruleStats=values(metrics.ruleStats);
   const rules=table(['分组','符合','不符合','通过率（已确定适用项）'],ruleStats.map(row=>[row.label,number(row.final?.passed),number(row.final?.failed),rate(row.final?.passRate)]));
   const cases=`${note('错误案例最多展示10条,优秀案例最多展示5条,其余内容请在质检明细中查看。')}<h3>错误案例</h3>${errorCasesHtml(snapshot,enrichment,errorCases)}<h3>优秀案例 TOP5</h3>${excellentCasesHtml(snapshot,enrichment)}`;

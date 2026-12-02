@@ -1,5 +1,6 @@
 import {reportTable} from './report-presentation.mjs';
 import {reportVocSceneLabel} from './report-locale.mjs';
+import {frozenEcReportClassification} from './ec-report-distribution.mjs';
 
 const array=value=>Array.isArray(value)?value:[];
 const text=value=>String(value??'');
@@ -11,16 +12,13 @@ const kinds=new Set(['none','substantive','strong-negative']);
 // sentiment judgement. Human review can intentionally separate rating/type from
 // voice, including a neutral/negative-rated review with no negative feedback.
 export function frozenEcReportVoice(snapshot,recordOrId){
- const record=typeof recordOrId==='object'?recordOrId:array(snapshot.records).find(r=>r.id===recordOrId);
- const audit=array(snapshot.sceneAudit).find(row=>row.id===record?.id),human=audit?.review?.classification,ai=audit?.capabilities?.outputs?.ecommerceClassification;
- const currentHuman=Boolean(human?.at&&human.runId&&human.runId===audit?.execution?.runId);
- const classification=currentHuman?human:ai?.status==='completed'?ai.value:!ai&&kinds.has(record?.vocKind)?record:null;
- const source=currentHuman?'human':ai?.status==='completed'?'ai':classification?'snapshot':'unknown';
+ const record=typeof recordOrId==='object'?recordOrId:array(snapshot.records).find(row=>row.id===recordOrId);
+ const {classification,source,reason}=frozenEcReportClassification(snapshot,record);
  if(!classification)return{group:'unknown',source,vocKind:null};
- const {vocKind,evaluationType}=classification,invalid=evaluationType==='无效评价'||source!=='human'&&classification.polarity==='invalid';
+ const {vocKind,evaluationType,voiceValidity}=classification,invalid=voiceValidity==='invalid'||evaluationType==='无效评价'||source!=='human'&&classification.polarity==='invalid';
  const valid=validTypes.has(evaluationType)||source!=='human'&&['positive','negative'].includes(classification.polarity);
  const group=invalid?'invalid':valid&&vocKind==='none'?'positive':valid&&['substantive','strong-negative'].includes(vocKind)?'negative':'unknown';
- return{group,source,vocKind:kinds.has(vocKind)?vocKind:null,evaluationType:evaluationType||record?.evaluationType||'',reason:text(classification.reason||ai?.reason)};
+ return{group,source,vocKind:kinds.has(vocKind)?vocKind:null,evaluationType:evaluationType||record?.evaluationType||'',...(voiceValidity?{voiceValidity}:{}),reason};
 }
 
 export function ecReportVocSummary(snapshot,enrichment={}){

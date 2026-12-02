@@ -1,6 +1,7 @@
 import {excellentCaseReferenceHtml} from './excellent-case-library-report.mjs';
 import {reportOriginalAuditHtml} from './report-original-audit.mjs';
 import {renderEcReportVoc} from './ec-report-voc.mjs';
+import {hasRatingLinkedEcClassification,renderEcReportDistribution} from './ec-report-distribution.mjs';
 import {hasReportClusterPolicy,reportIssueHierarchyHtml,reportClusterTextParts} from './report-issue-clusters.mjs';
 import {ecReportMetadataAuditRows,ecReportSamplingPeriod,ecReportInspectionPeriod} from './ec-report-metadata.mjs';
 import {evidenceAuditHtml} from './evidence-audit.mjs';
@@ -34,7 +35,7 @@ function overview(snapshot,locale){
  return`<div class="stats">${stat(consultation?'Total conversations':'Total records',m.total,'Frozen sample')}${stat('Pass',m.passed,'Final overall Pass')}${stat('Fail',m.failed,'At least one final Fail',true)}${stat('Overall pass rate',rate(m.passRate),`Quality denominator: ${m.determinate}`)}</div>${note(`Pending: ${number(m.pending)}; ${consultation?`Not applicable: ${number(m.na)}`:`Unreplied: ${number(m.unreplied)}`}. Pass rate = Pass / (Pass + Fail). These separate statuses are excluded from the denominator.`)}${m.passRate===null?note('There are no determinate quality results; a pass rate is not calculated.',true):''}${table(['Human-corrected records','Confirmed review corrections','Historical reference corrections'],[[number(m.correctedRecords),number(m.confirmedCorrections),number(m.historicalCorrections)]])}${note(consultation?'Only confirmed reviews participate. Historical human judgment mapping is not configured for this scenario.':'Historical human references may use older rules. Differences from AI initial judgments do not measure AI accuracy.')}`;
 }
 function breakdown(snapshot,locale,config){
- if(snapshot.deliveryType!=='consultation-v1')return table(['Evaluation type','Records','Share'],array(snapshot.metrics.typeDistribution).map(row=>[englishReportValue(row.type),row.count,rate(row.percentage)]));
+ if(snapshot.deliveryType!=='consultation-v1')return hasRatingLinkedEcClassification(snapshot)?renderEcReportDistribution({snapshot,L:(_zh,en)=>en}):table(['Evaluation type','Records','Share'],array(snapshot.metrics.typeDistribution).map(row=>[englishReportValue(row.type),row.count,rate(row.percentage)]));
  const custom=config.custom,rows=custom?array(snapshot.metrics.byGroup):array(snapshot.metrics.byProduct),label=custom?locale.display(config.report.groupLabel):'Product';
  return table([label,'Conversations','Pass','Fail','Not applicable','Pending','Quality denominator','Pass rate'],rows.map(row=>[locale.sourceLabel(custom?row.value:row.product),row.total,row.passed,row.failed,row.na,row.pending,row.determinate,rate(row.passRate)]))+table(['Product source','Conversations'],Object.entries(snapshot.basis.productSourceCounts||{}).map(([source,count])=>[englishReportValue(source),count]))+note(`Group values come only from the frozen source mapping or an explicit task default. Missing values remain separate. ${custom?`Missing groups: ${number(snapshot.basis.grouping?.missing)}.`:''}`);
 }
