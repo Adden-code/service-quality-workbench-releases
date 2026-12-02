@@ -96,17 +96,17 @@ test('whole batch combines model NA with deterministic duplicate failure',async(
  const rows=[1,2,3].map(n=>session(n,{evaluationType:'无效评价'})),g=gateway(()=>({records:rows.map(s=>({sessionId:s.id,...answer('不适用')})),duplicateGroups:[],checkedSessionIds:rows.map(s=>s.id)}));
  const result=await inspectEcommerceBatch({sessions:rows,basis:v3(),client:g.client,config});assert.equal(result.promptVersion,EC_TARGET_LIMITED_POLICY_VERSION);for(const t of targets(result.outputs))assert.equal(t.verdict,'不符合');
 });
-test('v3 human invalid-boundary correction requires a fresh TARGET judgment; v2 and other classifications retain scope',()=>{
- for(const [from,to,expected] of [['好评正向','无效评价',true],['无效评价','好评正向',true],['好评正向','好评负向',false],['无效评价','无效评价',false]]){
+test('classification corrections preserve TARGET and TIME across current and legacy target policies',()=>{
+ for(const [from,to] of [['好评正向','无效评价'],['无效评价','好评正向'],['好评正向','好评负向'],['无效评价','无效评价']]){
   const b=upgradeEcommerceTimingBasis(v3()),s=session(1,{evaluationType:from});s.aiResults=merged([s],b).get(s.id);s.expectedRuleIds=b.rules.map(r=>r.id);s.review.drafts=Object.fromEntries(s.aiResults.map(r=>[r.ruleId,{...clone(r),source:'AI接受'}]));
   const changed=saveClassificationReview({sessions:[s]},s.id,{evaluationType:to,vocKind:to==='好评负向'?'strong-negative':'none',reason:'Synthetic reviewed classification'},now).sessions[0];
-  assert.equal(classificationNeedsJudgment(changed,'EC-TARGET'),expected,`${from}->${to}`);assert.equal(classificationNeedsJudgment(changed,'EC-TIME'),false);assert.deepEqual(changed.aiResults,s.aiResults);
-  if(expected){assert.equal(changed.review.drafts['EC-TARGET'],undefined);assert.match(classificationReviewForm(changed),/classification-target-impact/);assert.throws(()=>confirmReview({sessions:[changed]},changed.id,now),/针对性/);changed.taskId='synthetic-review';assert.throws(()=>saveInlineEcommerce({sessions:[changed],tasks:[{id:changed.taskId,basisSnapshot:b}]},changed.id,{},now),/EC-TARGET/);}
+  assert.equal(classificationNeedsJudgment(changed,'EC-TARGET'),false,`${from}->${to}`);assert.equal(classificationNeedsJudgment(changed,'EC-TIME'),false);assert.deepEqual(changed.aiResults,s.aiResults);
+  assert.deepEqual(changed.review.drafts['EC-TARGET'],s.review.drafts['EC-TARGET']);assert.deepEqual(changed.review.drafts['EC-TIME'],s.review.drafts['EC-TIME']);assert.doesNotMatch(classificationReviewForm(changed),/classification-target-impact/);
   const old=clone(s);old.aiResults=merged([old],upgradeEcommerceTimingBasis(v2())).get(old.id);const legacy=saveClassificationReview({sessions:[old]},old.id,{evaluationType:to,vocKind:to==='好评负向'?'strong-negative':'none',reason:'Synthetic old policy review'},now).sessions[0];assert.equal(classificationNeedsJudgment(legacy,'EC-TARGET'),false);
  }
  const b=upgradeEcommerceTimingBasis(v3()),s=session();s.aiResults=merged([s],b).get(s.id);s.review.drafts={};let state=saveClassificationReview({sessions:[s]},s.id,{evaluationType:'无效评价',vocKind:'none',reason:'Synthetic invalid correction'},now),r=state.sessions[0];r.review.drafts['EC-TARGET']={source:'人工修改',verdict:'不适用'};r.review.history.push({ruleId:'EC-TARGET',at:now});
- const back=saveClassificationReview(state,s.id,{evaluationType:'好评正向',vocKind:'none',reason:'Synthetic return to source classification'},'2026-11-23T00:01:00Z').sessions[0];assert.equal(back.review.classification.changed,false);assert.equal(back.review.drafts['EC-TARGET'],undefined);assert.equal(classificationNeedsJudgment(back,'EC-TARGET'),true);
- assert.ok(classificationDependentRuleIds(back).includes('EC-TARGET'));
+ const back=saveClassificationReview(state,s.id,{evaluationType:'好评正向',vocKind:'none',reason:'Synthetic return to source classification'},'2026-11-23T00:01:00Z').sessions[0];assert.equal(back.review.classification.changed,false);assert.deepEqual(back.review.drafts['EC-TARGET'],r.review.drafts['EC-TARGET']);assert.equal(classificationNeedsJudgment(back,'EC-TARGET'),false);
+ assert.deepEqual(classificationDependentRuleIds(back),['EC-STEPS']);
 });
 
 for(const scenario of ['invalid','duplicate','normal','human-protected','human-confirmed','auto-resume'])test(`v3 dependency recovery ${scenario} retains scope, duplicate evidence and audit across restart`,async t=>{

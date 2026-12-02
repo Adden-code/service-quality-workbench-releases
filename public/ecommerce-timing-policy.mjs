@@ -1,17 +1,13 @@
 // Explicitly published, frozen timing semantics. Absence means legacy behavior.
-import {hasTargetLimitedPolicy,EC_TARGET_LIMITED_POLICY_VERSION} from './ecommerce-semantic-policy.mjs';
 export const EC_FIXED24_TIMING_POLICY_VERSION='ec-first-reply-fixed24-v1';
 export const isFixed24EcommerceBasis=basis=>basis?.executionProfile==='ec-business-v1'&&basis.businessProfile?.timing?.policyVersion===EC_FIXED24_TIMING_POLICY_VERSION;
 export function validateEcommerceTimingPolicy(timing){
  if(timing?.policyVersion!==EC_FIXED24_TIMING_POLICY_VERSION||timing.mode!=='elapsed'||timing.status!=='ready'||timing.defaultHours!==24||!Array.isArray(timing.standards)||timing.standards.length)throw new Error('电商固定时效口径须使用 ec-first-reply-fixed24-v1、连续自然时间和统一 24 小时，不能配置站点或评价类型阈值。');
  return true;
 }
-export function classificationDependentRuleIds(session,basis){
- const fixed=isFixed24EcommerceBasis(basis)||session?.aiResults?.some(r=>r.ruleId==='EC-TIME'&&r.timeFacts?.timingPolicyVersion===EC_FIXED24_TIMING_POLICY_VERSION);
- const limited=hasTargetLimitedPolicy(basis)||session?.aiResults?.some(r=>r.ruleId==='EC-TARGET'&&r.comparisonAssessment?.targetPolicyVersion===EC_TARGET_LIMITED_POLICY_VERSION);
- const invalidBoundary=[session?.sceneCapabilities?.outputs?.ecommerceClassification?.value?.evaluationType,session?.review?.classification?.evaluationType,session?.review?.classificationHistory?.at(-1)?.before?.evaluationType].includes('无效评价');
- return [...(fixed?['EC-STEPS']:['EC-TIME','EC-STEPS']),...(limited&&invalidBoundary?['EC-TARGET']:[])];
-}
+// Human classification corrections only invalidate the steps judgment. Frozen
+// timing and batch-targeting computations retain their own original policies.
+export function classificationDependentRuleIds(){return ['EC-STEPS'];}
 const nextVersion=version=>{
  const m=typeof version==='string'&&version.match(/^V(\d+)\.(\d+)$/);
  if(!m)throw new Error('电商时效升级需要可追溯的原规则/政策版本。');
