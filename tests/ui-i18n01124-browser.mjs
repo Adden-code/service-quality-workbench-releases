@@ -67,8 +67,8 @@ try{
    }
    if(engine==='ecommerce'){
     const reason=page.locator('.classification-ai-reason');await reason.getByText('[Translation unavailable — retry required]',{exact:true}).waitFor();
-    assert.doesNotMatch(await reason.innerText(),/[\u3400-\u9fff]|Original error:/u);assert.equal(await reason.locator('.ai-original-audit').getAttribute('open'),null);
-    assert.equal(await reason.locator('[data-business-original]').textContent(),'评分为一星且描述产品缺陷。');
+    assert.match(await reason.innerText(),/Original reason \(Chinese\)/);assert.equal(await reason.locator('details').count(),0);
+    assert.equal(await reason.locator('[data-business-original]').innerText(),'评分为一星且描述产品缺陷。');
     await inspect('failed-classification-English-fallback');translationFails=false;
     await page.locator('[data-act="reason-translation-retry"]').first().click();await reason.getByText('One-star rating and a described product defect.',{exact:true}).waitFor();
     await inspect('failed-classification-English-retry');

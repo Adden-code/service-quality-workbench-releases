@@ -8,7 +8,7 @@ import {chromium} from 'playwright';
 import {sessionDisplayFields} from '../public/session-display-fields.mjs';
 import {rulePreparationFields} from '../public/admin-draft-fields.mjs';
 const releaseVersion=JSON.parse(await fs.readFile('package.json','utf8')).version;
-const root=path.resolve('public'),out=path.resolve('../outputs/service01123-20261125/i18n');
+const root=path.resolve('public'),out=path.resolve(process.env.VERIFY_I18N_OUTPUT||'../outputs/service01123-20261125/i18n');
 await fs.mkdir(out,{recursive:true});
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+decodeURI(req.url.split('?')[0]));if(!file.startsWith(root+path.sep))throw Error('outside');res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(await fs.readFile(file));}catch{res.statusCode=404;res.end('Not found');}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -80,7 +80,11 @@ try{
  });
  for(const name of names){
   await page.evaluate(name=>{const html=qa.renderers[name]();if(typeof html!=='string'||html.length<50)throw Error('Missing rendered view: '+name);document.querySelector('#probe').innerHTML=html;},name);
-  if(['completed-ai-inline-review','raw-np-ai-review-open-rule','rule-import-ai-draft','configuration-ai-draft','workflow-original-ai-output'].includes(name)){
+  if(name==='completed-ai-inline-review'){
+   const reasons=page.locator('.ai-reason-content [data-business-original]');assert.ok(await reasons.count(),name+' has visible original reasons');
+   for(const reason of await reasons.all())if(await reason.isVisible()){assert.ok((await reason.innerText()).trim());assert.equal(await reason.evaluate(el=>Boolean(el.closest('.ai-reason-content details'))),false);}
+  }
+  if(['rule-import-ai-draft','configuration-ai-draft','workflow-original-ai-output'].includes(name)){
    const main=await page.locator('#probe').innerText();assert.doesNotMatch(main,/模型认为|客服未具体解释|模型估计|El agente|Atencion al cliente|No explica|模型生成原始理由|候选检查项|需要对照原文核实/u,name+' must keep raw AI prose in folded audit');
    for(const el of await page.locator('.ai-original-audit').all())assert.equal(await el.getAttribute('open'),null);
   }
@@ -140,8 +144,8 @@ try{
  await app.locator('[data-act="model-settings"]').click();await app.locator('#model-base-url').waitFor();await inspectApp('app-model-settings');await app.locator('[data-act="close-modal"]').first().click();
  await app.locator('.nav-link[data-page="tasks"]').click();await app.locator(`[data-act="task-detail"][data-id="${fixture.state.tasks[0].id}"]`).first().click();await app.locator('.task-detail-head').waitFor();await app.locator('[data-act="execution-page"]').first().click();await app.getByText(/No inspection verdict was saved for this row/).waitFor();await inspectApp('app-execution-errors');
  failTranslation=true;await app.reload();await app.locator('.nav-link[data-page="tasks"]').waitFor();await app.locator('.nav-link[data-page="tasks"]').click();const back=app.locator('[data-act="task-list"]');if(await back.count())await back.click();await app.locator(`[data-act="task-review"][data-id="${fixture.state.tasks[0].id}"]`).click();await app.getByText('[Translation unavailable — retry required]',{exact:true}).first().waitFor();await inspectApp('app-review-failed-translation-unavailable');
- assert.doesNotMatch(await app.locator('.classification-ai-reason').innerText(),/[\u3400-\u9fff]/u);assert.equal(await app.locator('.classification-ai-reason .ai-original-audit').getAttribute('open'),null);assert.equal(await app.locator('.classification-ai-reason [data-business-original]').textContent(),'评分为一星且描述产品缺陷。');await app.screenshot({path:path.join(out,'browser','failed-row-translation-unavailable.png'),fullPage:true});
- failTranslation=false;badTranslation=true;await app.locator('[data-act="reason-translation-retry"]').first().click();await app.getByText('[Translation unavailable — retry required]',{exact:true}).first().waitFor();await inspectApp('app-review-rejects-mixed-language-translation');assert.doesNotMatch(await app.locator('.classification-ai-reason').innerText(),/[\u3400-\u9fff]/u);
+ assert.match(await app.locator('.classification-ai-reason').innerText(),/Original reason \(Chinese\)/);assert.equal(await app.locator('.classification-ai-reason details').count(),0);assert.equal(await app.locator('.classification-ai-reason [data-business-original]').innerText(),'评分为一星且描述产品缺陷。');await app.screenshot({path:path.join(out,'browser','failed-row-translation-unavailable.png'),fullPage:true});
+ failTranslation=false;badTranslation=true;await app.locator('[data-act="reason-translation-retry"]').first().click();await app.getByText('[Translation unavailable — retry required]',{exact:true}).first().waitFor();await inspectApp('app-review-rejects-mixed-language-translation');assert.equal(await app.locator('.classification-ai-reason [data-business-original]').innerText(),'评分为一星且描述产品缺陷。');
  badTranslation=false;await app.locator('[data-act="reason-translation-retry"]').first().click();await app.getByText('One-star rating and a described product defect.',{exact:true}).first().waitFor();await inspectApp('app-review-translation-retry-recovers');
  failTranslation=true;await app.locator('.nav-link[data-page="rules"]').click();await app.locator('[data-act="rule-import-open"]').click();await app.locator('#rule-import-source-name').fill('synthetic-rule-source.txt');await app.locator('#rule-import-text').fill('Synthetic source quotation');await app.locator('[data-act="rule-import-prepare"]').click();await app.locator('[data-admin-draft-preview]').getByText('Translation unavailable.',{exact:false}).waitFor();await inspectApp('app-admin-draft-automatic-translation-failure');
  assert.equal(await app.locator('[data-dialog-disclosure="admin-draft-original"]').getAttribute('open'),null);const candidateTitle=await app.locator('[data-candidate-key="title"]').inputValue();assert.equal(candidateTitle,'候选检查项');

@@ -41,9 +41,9 @@ test('native English and Chinese prose bypass all display translations and prese
  }
 });
 
-test('wrong native language has a localized notice, escaped original audit and an explicit retry',async()=>{
+test('wrong native language has a localized notice, visible escaped original and an explicit retry',async()=>{
  const f=reviewFixture(),result=f.session.aiResults[0];result.reason='El agente no explica los siguientes pasos. <script>bad()</script>';result.languageValidation=nativeAssurance(result,f.context);
- const html=reasonContent(result.reason,{task:f.task,result});assert.match(html,/AI output language needs review/);assert.match(html,/<details[^>]*>[\s\S]*&lt;script&gt;bad/);assert.doesNotMatch(html,/<script>|Translation pending/);
+ const html=reasonContent(result.reason,{task:f.task,result});assert.match(html,/AI output language needs review/);assert.match(html,/<span data-business-original[^>]*>[\s\S]*&lt;script&gt;bad/);assert.doesNotMatch(html,/<details|<script>|Translation pending/);
  assert.match(reasonTranslationNotice(f.session,f.task),/data-act="native-language-retry"/);
  f.session.review.drafts.R={reason:'A human note'};assert.doesNotMatch(reasonTranslationNotice(f.session,f.task),/native-language-retry/);
 });
@@ -67,11 +67,11 @@ test('raw, structured, historical and rule drawers show the task frozen native t
  const drawer=businessDialog({type:'rule',id:'NP-SYNTHETIC'},f.state,{selectedId:f.session.id}).body;assert.ok(drawer.includes(f.material.rules[0].failCriteria));assert.doesNotMatch(drawer,/Original · English missing/);assert.equal(JSON.stringify(f.state),before);
 });
 
-test('auxiliary native prose displays directly and mismatches retain an original audit',()=>{
+test('auxiliary native prose displays directly and mismatches retain a visible original',()=>{
  const f=reviewFixture(),value={status:'completed',reason:'The customer asks for specific product information.',value:{text:'The customer requests information about the product.'}};
  value.languageValidation=nativeAssurance(value,f.context,{capability:'demandSummary'});f.session.sceneCapabilities={outputs:{demandSummary:value}};
  let html=sceneReviewEvidence(f.session,'NP-SYNTHETIC',undefined,f.task);assert.ok(html.includes(value.reason));assert.ok(html.includes(value.value.text));assert.doesNotMatch(html,/Translation pending/);
- value.value.text='El cliente pregunta por el producto.';value.languageValidation=nativeAssurance(value,f.context,{capability:'demandSummary'});html=sceneReviewEvidence(f.session,'NP-SYNTHETIC',undefined,f.task);assert.match(html,/AI output language needs review/);assert.match(html,/<details[^>]*>[\s\S]*El cliente/);
+ value.value.text='El cliente pregunta por el producto.';value.languageValidation=nativeAssurance(value,f.context,{capability:'demandSummary'});html=sceneReviewEvidence(f.session,'NP-SYNTHETIC',undefined,f.task);assert.match(html,/AI output language needs review/);assert.match(html,/<span data-business-original[^>]*>El cliente/);
 });
 
 test('stage 3 opens native UI only after selection and always restores the locked locale',()=>{
@@ -126,5 +126,5 @@ test('restoring tested model settings resumes configuration pauses but never use
 
 test('native historical manual overrides retain the original AI reason audit',()=>{
  const f=reviewFixture(),r=f.session.aiResults[0];applyNativeReviewMaterial(f.task,f.material);r.reason='El agente no responde a la pregunta del cliente.';r.languageValidation=nativeAssurance(r,f.context);f.session.review.status='已确认';f.session.review.drafts[r.ruleId]={...r,source:'manual',reason:'The reviewer confirmed the response.',verdict:'符合'};
- const html=taskHistoryView(f.state,f.task,f.ui);assert.ok(html.includes(r.reason));assert.ok(html.includes('The reviewer confirmed'));assert.match(html,/Original AI output/);
+ const html=taskHistoryView(f.state,f.task,f.ui);assert.ok(html.includes(r.reason));assert.ok(html.includes('The reviewer confirmed'));assert.match(html,/Original reason \(Language unverified\)/);
 });

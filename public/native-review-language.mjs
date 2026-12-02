@@ -4,6 +4,8 @@ import {inspectionRules} from './scene-aggregate.mjs';
 import {checkNativeProse,nativeLanguageIssue} from './native-language-validation.mjs';
 import {ruleDisplayName,businessContent,d} from './content-translation-ui.mjs';
 import {isInactiveTask} from './task-lifecycle.mjs';
+import {getLocale} from './i18n.mjs';
+import {originalReasonContent} from './original-reason.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const canonical=value=>Array.isArray(value)?JSON.stringify(value.map(canonical)):value&&typeof value==='object'?JSON.stringify(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):JSON.stringify(value);
@@ -43,6 +45,6 @@ export function nativeProseFinding(value,{task,result,path='reason'}={}){
  // Saved assurance can verify short prose. A detected mismatch is never hidden.
  return{language,status:checked.status==='mismatch'?'mismatch':field?.status||checked.status};
 }
-export function nativeLanguageNotice(language){return language==='en'?'AI output language needs review. The original output is retained below.':'AI输出语种需核实；原始输出保留在下方。';}
-export function nativeReasonContent(value,options={}){const finding=nativeProseFinding(value,options);if(!finding)return null;const text=String(value??'');if(!text)return'';return finding.status==='verified'?`<span class="ai-reason-content" data-reason-status="native" lang="${finding.language}">${escape(text)}</span>`:`<span class="ai-reason-content" data-reason-status="native-${finding.status}"><span>${nativeLanguageNotice(finding.language)}</span><details class="business-original ai-original-audit"><summary>${finding.language==='en'?'Original AI output':'AI原始输出'}</summary><span data-business-original dir="auto">${escape(text)}</span></details></span>`;}
+export function nativeLanguageNotice(language){return language==='en'?'AI output language needs review. Original reasons remain visible.':'AI输出语种需核实；原始理由已直接显示。';}
+export function nativeReasonContent(value,options={}){const finding=nativeProseFinding(value,options);if(!finding)return null;const text=String(value??'');if(!text)return'';const locale=getLocale();return finding.status==='verified'?`<span class="ai-reason-content" data-reason-status="native" lang="${finding.language}">${escape(text)}</span>`:`<span class="ai-reason-content" data-reason-status="native-${finding.status}">${originalReasonContent(text,locale)} <small class="ai-reason-language-status">${nativeLanguageNotice(locale)}</small></span>`;}
 export function nativeReasonRetryAvailable(session,task){return Boolean(nativeReviewLanguage(task)&&!isInactiveTask(task)&&session.review?.status!=='已确认'&&!Object.keys(session.review?.drafts||{}).length&&session.aiExecution?.status!=='running'&&((session.aiResults||[]).some(nativeLanguageIssue)||Object.values(session.sceneCapabilities?.outputs||{}).some(nativeLanguageIssue)));}

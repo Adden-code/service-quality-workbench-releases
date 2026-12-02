@@ -54,18 +54,17 @@ test('failed ecommerce rows translate classification explanations through frozen
   assert.match(classificationReviewForm(s),/One-star rating and a described product defect/);assert.match(classificationReviewForm(s),/Original AI explanation/);
   assert.equal(JSON.stringify(s),before);
   clearReasonTranslations();const failed=createReasonTranslationController({client:{list:async()=>{throw Error('offline');}},autoPoll:false});await failed.ensure(s);
-  assert.equal(reasonText(s.sceneCapabilities.outputs.ecommerceClassification.reason),'[Translation unavailable — retry required]');
-  assert.doesNotMatch(reasonText(s.sceneCapabilities.outputs.ecommerceClassification.reason),/[\u3400-\u9fff]/u);
+  assert.equal(reasonText(s.sceneCapabilities.outputs.ecommerceClassification.reason),'Original reason (Chinese): 评分为一星且描述产品缺陷。 [Translation unavailable — retry required]');
   assert.match(reasonContent(s.ecommerce.aiTypeReason),/data-business-original/);failed.stop();
  }finally{controller.stop();clearReasonTranslations();setLocale('zh');}
 });
 
-test('English display rejects a completed mixed-script translation and retries without exposing the original in main text',async()=>{
+test('English display rejects a completed mixed-script translation while keeping the original directly visible',async()=>{
  clearReasonTranslations();setLocale('en');const row={id:'S2',taskId:'T2',aiResults:[{ruleId:'R',reason:'客服未解释处理办法。'}]},fields=sessionDisplayFields(row),jobs=[],results=new Map();let calls=0;
  const api={list:async()=>({jobs}),result:async id=>results.get(id),create:async input=>{calls++;const job={...input,id:input.jobId,status:'completed'};jobs.push(job);results.set(job.id,{job,sourceSnapshot:{fields},translations:fields.map(f=>({...f,sourceText:f.text,status:'translated',text:calls===1?'The agent said 中文处理办法。':'The agent did not explain the next action.'}))});return{job};}};
  const controller=createReasonTranslationController({client:api,autoPoll:false});try{
-  assert.equal(reasonText(row.aiResults[0].reason),'[Translation pending]');await controller.ensure(row);assert.equal(reasonText(row.aiResults[0].reason),'[Translation unavailable — retry required]');
-  const html=reasonContent(row.aiResults[0].reason);assert.match(html,/<details class="business-original ai-original-audit"><summary>Original AI explanation<\/summary><span data-business-original>客服未解释处理办法。/);assert.doesNotMatch(html,/<details[^>]*\bopen\b/);
+  assert.equal(reasonText(row.aiResults[0].reason),'Original reason (Chinese): 客服未解释处理办法。 [Translation pending]');await controller.ensure(row);assert.equal(reasonText(row.aiResults[0].reason),'Original reason (Chinese): 客服未解释处理办法。 [Translation unavailable — retry required]');
+  const html=reasonContent(row.aiResults[0].reason);assert.match(html,/Original reason \(Chinese\)/);assert.match(html,/<span data-business-original[^>]*>客服未解释处理办法。/);assert.doesNotMatch(html,/<details/);
   await controller.ensure(row,{retry:true});assert.equal(calls,2);assert.equal(reasonText(row.aiResults[0].reason),'The agent did not explain the next action.');
  }finally{controller.stop();clearReasonTranslations();setLocale('zh');}
 });

@@ -4,6 +4,7 @@ import {sessionDisplayFields,sessionDisplayEntries} from './session-display-fiel
 import {englishDisplayText,verifiedEnglishProse} from './translation-language.mjs';
 import {nativeLanguageIssue} from './native-language-validation.mjs';
 import {nativeReviewLanguage,nativeProseFinding,nativeReasonContent,nativeLanguageNotice,nativeReasonRetryAvailable} from './native-review-language.mjs';
+import {originalReasonText,originalReasonContent} from './original-reason.mjs';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const han=value=>/[\u3400-\u9fff]/u.test(value);
@@ -13,24 +14,26 @@ const needs=(text,lang)=>lang==='en'?/\p{L}/u.test(text)&&!verifiedEnglishProse(
 const values=new Map(),states=new Map();
 const key=(text,lang)=>JSON.stringify([lang,text]);
 export function clearReasonTranslations(){values.clear();states.clear();}
+const translationStatus=(status,lang)=>lang==='en'?(status==='failed'?'Translation unavailable — retry required':status==='loading'?'Translating AI content…':'Translation pending'):(status==='failed'?'翻译暂不可用':status==='loading'?'翻译中…':'待翻译');
 export function reasonText(value,lang=getLocale(),options={}){
- const finding=nativeProseFinding(value,options);if(finding)return finding.status==='verified'?String(value??''):nativeLanguageNotice(finding.language);
+ const finding=nativeProseFinding(value,options);if(finding)return finding.status==='verified'?String(value??''):`${originalReasonText(value,lang)} [${nativeLanguageNotice(lang)}]`;
  const text=String(value??'');if(!text||!needs(text,lang))return text;
  const entry=values.get(key(text,lang));if(entry)return entry;
  const status=states.get(key(text,lang));
- return lang==='en'?`[${status==='failed'?'Translation unavailable — retry required':status==='loading'?'Translating AI content…':'Translation pending'}]`:`[原文 · ${status==='failed'?'翻译暂不可用':status==='loading'?'翻译中…':'待翻译'}] ${text}`;
+ return `${originalReasonText(text,lang)} [${translationStatus(status,lang)}]`;
 }
 export function reasonContent(value,options={}){
  const native=nativeReasonContent(value,options);if(native!==null)return native;
  const text=String(value??''),translated=reasonText(text),lang=getLocale(),complete=values.has(key(text,lang)),missing=needs(text,lang)&&!complete;
- return `<span class="ai-reason-content" data-reason-status="${complete?'translated':missing?states.get(key(text,lang))||'pending':'original'}"><span>${escape(translated)}</span>${complete||missing?`<details class="business-original ai-original-audit"><summary>${lang==='en'?'Original AI explanation':'AI理由原文'}</summary><span data-business-original>${escape(text)}</span></details>`:''}</span>`;
+ if(missing)return `<span class="ai-reason-content" data-reason-status="${states.get(key(text,lang))||'pending'}">${originalReasonContent(text,lang)} <small class="ai-reason-translation-status">[${escape(translationStatus(states.get(key(text,lang)),lang))}]</small></span>`;
+ return `<span class="ai-reason-content" data-reason-status="${complete?'translated':'original'}"><span>${escape(translated)}</span>${complete?`<details class="business-original ai-original-audit"><summary>${lang==='en'?'Original AI explanation':'AI理由原文'}</summary><span data-business-original>${escape(text)}</span></details>`:''}</span>`;
 }
 export function reasonTranslationNotice(session,task){
  const nativeLanguage=nativeReviewLanguage(task);if(nativeLanguage){const missing=sessionDisplayEntries(session,task).filter(field=>nativeProseFinding(field.text,{task,result:field.result,path:field.path}).status!=='verified'),issue=(session.aiResults||[]).some(nativeLanguageIssue)||Object.values(session.sceneCapabilities?.outputs||{}).some(nativeLanguageIssue);if(!missing.length&&!issue)return'';return `<div class="reason-translation-status" data-native-language-notice role="status">${nativeLanguageNotice(nativeLanguage)}${nativeReasonRetryAvailable(session,task)?` <button class="text-btn" data-act="native-language-retry" data-session="${escape(session.id)}" data-task="${escape(task.id)}">${nativeLanguage==='en'?'Retry original input in the frozen language':'按冻结语种重试原始输入'}</button>`:''}</div>`;}
  const lang=getLocale(),fields=sessionDisplayFields(session,task).filter(field=>needs(field.text,lang));
  if(!fields.length)return '';
  const missing=fields.filter(field=>!values.has(key(field.text,lang))),failed=missing.some(field=>states.get(key(field.text,lang))==='failed'),loading=missing.some(field=>states.get(key(field.text,lang))==='loading');
- return `<div class="reason-translation-status" role="status">${lang==='en'?(missing.length?(failed?'Some AI content could not be translated. Retry to load English. Original AI output is available in the collapsed audit.':loading?'Translating AI content into English. Original AI output is available in the collapsed audit.':'English translation is pending. Original AI output is available in the collapsed audit.'):'AI content uses cached English translations.'):(missing.length?(failed?'部分AI理由翻译暂不可用，保留原文。':'正在翻译AI理由，完成前保留原文。'):'AI理由已使用中文译文缓存。')}${missing.length&&!loading?` <button class="text-btn" data-act="reason-translation-retry" data-session="${escape(session.id)}">${lang==='en'?(failed?'Retry missing explanations':'Translate AI content'):'翻译AI理由'}</button>`:''}</div>`;
+ return `<div class="reason-translation-status" role="status">${lang==='en'?(missing.length?(failed?'Some AI content could not be translated. Original reasons remain visible; retry to add English translations.':loading?'Translating AI content into English. Original reasons remain visible.':'English translation is pending. Original reasons remain visible.'):'AI content uses cached English translations.'):(missing.length?(failed?'部分AI理由翻译暂不可用，原始理由已直接显示；可重试补充中文译文。':'AI理由翻译尚未完成，原始理由已直接显示。'):'AI理由已使用中文译文缓存。')}${missing.length&&!loading?` <button class="text-btn" data-act="reason-translation-retry" data-session="${escape(session.id)}">${lang==='en'?(failed?'Retry missing explanations':'Translate AI content'):'翻译AI理由'}</button>`:''}</div>`;
 }
 /** Display jobs use the existing frozen-source translation pipeline. No workspace
  * writes or inspection calls are made. Source and language form the cache key. */
