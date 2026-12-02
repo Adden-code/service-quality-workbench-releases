@@ -9,7 +9,7 @@ import {createCatalog} from '../public/catalog.mjs';
 import {createBasisSnapshot} from '../public/task-basis.mjs';
 
 const url=new URL('../server/ai-service.mjs',import.meta.url);
-async function setup(t,{inspect,count=2,sessionOverrides={}}={}){
+async function setup(t,{inspect,count=2,sessionOverrides={},serviceOptions={}}={}){
   assert.ok(existsSync(url),'缺少真实AI任务服务');const {createAiService}=await import(url);
   const base='D:/Codex project/outputs/service-quality-ark-integration-20261029/';
   const dir=await fs.mkdtemp(base+'test-ai-'),store=await createWorkspaceStore({dataDir:dir});
@@ -20,7 +20,7 @@ async function setup(t,{inspect,count=2,sessionOverrides={}}={}){
   const sessions=Array.from({length:count},(_,i)=>({id:`ARK-NEW-${i+1}`,scene:'新品产品咨询',startedAt:'2026-10-01T09:00:00+08:00',topic:'虚构颜色咨询',channel:'虚构渠道',product:'虚构X2',agent:'虚构客服',customer:'虚构客户',completeness:'完整',missingNote:'',turns:[{id:1,role:'客户',speaker:'虚构客户',at:'',text:'有哪些颜色？'},{id:2,role:'客服',speaker:'虚构客服',at:'',text:'我先核对正式资料。'}]}));
   const state=createImportedTask(createInitialState(),{name:'真实API形状验证',fileName:'fictional.json',sessions:sessions.map(s=>({...s,...sessionOverrides})),source,basisSnapshot,reviewer:'虚构审核员'});
   await store.save({state,catalog,baseRevision:0,mutationId:'initial'});
-  const ai=await createAiService({store,modelConfig,client,maxAttempts:1});
+  const ai=await createAiService({store,modelConfig,client,maxAttempts:1,...serviceOptions});
   t.after(async()=>{await ai.close();await store.close();assert.ok(path.resolve(dir).startsWith(path.resolve(base)+path.sep));await fs.rm(dir,{recursive:true,force:true});});
   return {store,ai,taskId:state.tasks[0].id,get calls(){return calls;},dir,modelConfig};
 }
@@ -81,3 +81,18 @@ test('backup busy probe includes queued controls and paused in-flight AI until c
  }finally{release();}
 });
 
+
+for(const recover of [true,false])test(`01134 default rule validation budget is exactly three attempts (${recover?'recovered':'exhausted'})`,async t=>{
+ const f=await setup(t,{count:1,serviceOptions:{maxAttempts:undefined,retryDelayMs:0},inspect:async(request,n)=>{
+  if(!recover||n<3)throw Object.assign(new Error('Synthetic invalid rule output'),{code:'INVALID_OUTPUT'});
+  return{results:[{ruleId:'R004',verdict:'符合',reason:'Synthetic successful third validation attempt.',evidence:[2],referenceIds:[]}],modelId:'synthetic'};
+ }});
+ await f.ai.start(f.taskId,'synthetic-01134-budget');await f.ai.waitForIdle();const doc=await f.store.read(),task=doc.state.tasks.find(t=>t.id===f.taskId);
+ assert.equal(f.calls,3);assert.equal(task.aiQueue.rows[0].attempts,3);assert.equal(task.aiQueue.rows[0].status,recover?'completed':'failed');
+});
+
+test('01134 exhausted empty transport budget does not trigger outer rule-validation retries',async t=>{
+ const f=await setup(t,{count:1,serviceOptions:{maxAttempts:undefined,retryDelayMs:0},inspect:async()=>{throw Object.assign(new Error('Synthetic empty transport exhausted'),{code:'EMPTY_RESPONSE',transportRetriesExhausted:true});}});
+ await f.ai.start(f.taskId,'synthetic-01134-empty');await f.ai.waitForIdle();const doc=await f.store.read(),task=doc.state.tasks.find(t=>t.id===f.taskId);
+ assert.equal(f.calls,1);assert.equal(task.aiQueue.rows[0].status,'failed');assert.equal(task.aiQueue.rows[0].errorCode,'empty_response');
+});

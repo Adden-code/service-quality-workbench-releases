@@ -143,6 +143,7 @@ export async function executeSceneCapabilities({session,snapshot,client,config,s
    const code=String(e.code||'PROVIDER_ERROR').toUpperCase();
    if(signal?.aborted||code.startsWith('TRACE_')||['AUTH','UNAUTHORIZED','FORBIDDEN','AUTHENTICATION','PERMISSION','REQUEST_REJECTED','NOT_CONFIGURED','CAPABILITY_EXECUTOR_MISSING','INVALID_INPUT'].includes(code))throw e;
    retryFeedback={code};
+   if(e.transportRetriesExhausted){outputs[key]={status:'failed',reason:nativeContext?message('program.capability-failed','',{capability:key,attempts:attempt}):'模型连续返回空响应或极短响应，传输重试已用尽，依赖项转人工。',errorCode:code,attempts:attempt,transportRetry:clone(e.traceOutput?.transportRetry)};break;}
    if(attempt===maxAttempts&&e.nativeCandidate)outputs[key]={...clone(e.nativeCandidate),attempts:attempt};
    else if(attempt===maxAttempts&&code==='INVALID_OUTPUT'&&['evidence_ambiguous','evidence_unverified'].includes(e.validationReason)&&e.unverifiedCandidate)outputs[key]={...clone(e.unverifiedCandidate),attempts:attempt};
    else if(attempt===maxAttempts)outputs[key]={status:'failed',reason:nativeContext?message('program.capability-failed','',{capability:key,attempts:maxAttempts}):`能力最终技术失败（已尝试${maxAttempts}次），依赖项转人工。${e.message?.startsWith('能力置信度无效：')?' confidence须为0至1的数值或规范数值字符串，不能为空白或等级文字。':e.message?.startsWith('能力结果引文')?e.message:''}`,errorCode:code,attempts:attempt};

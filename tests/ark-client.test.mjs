@@ -145,8 +145,8 @@ test('inspection accepts valid field evidence and leaves legacy results unchange
   const answer=await client.inspect({config,session:{...session,contextFields:contextFields()},basis});
   assert.deepEqual(answer.results[0].fieldEvidence,['rating@2','orderStatus']);assert.ok(!Object.hasOwn(answer.results[1],'fieldEvidence'));
 });
-test('inspection rejects unknown or repeated field evidence as a whole case',async t=>{
-  for(const value of [['unknown'],['rating@2','rating@2'],'rating@2',[2],null])await t.test(JSON.stringify(value),async()=>{
+test('inspection rejects malformed or repeated field evidence as a whole case',async t=>{
+  for(const value of [['rating@2','rating@2'],'rating@2',[2],null])await t.test(JSON.stringify(value),async()=>{
     const results=validResults();results[0].fieldEvidence=value;
     const client=createArkClient({fetchImpl:async()=>respond(envelope(results))});
     await assert.rejects(client.inspect({config,session:{...session,contextFields:contextFields()},basis}),error=>error instanceof ArkError&&error.code==='INVALID_OUTPUT');

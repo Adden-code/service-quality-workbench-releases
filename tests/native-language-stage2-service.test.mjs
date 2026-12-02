@@ -76,21 +76,21 @@ test('R39 step2 auxiliary-only language findings can be retried even when rule r
 });
 
 const incorrectAuxiliaryField=(body,data)=>{body.results[0].fieldEvidence=data.validationFeedback?.path==='results[0].fieldEvidence'?[]:['demandSummary.value.text=合成需求摘要'];};
-for(const language of ['zh','en'])test(`R39 ${language} persisted queue carries the parser's exact correction to the next native attempt`,async t=>{
+for(const language of ['zh','en'])test(`R39 ${language} persisted queue removes unknown field references and retains review-required audit`,async t=>{
  const f=await setup(t,{language,count:1});f.setRuleResponse(incorrectAuxiliaryField);
  await f.ai.start(f.task.id,'synthetic-field-feedback');await f.ai.waitForIdle();
  const view=await f.store.read(),row=view.state.sessions.find(s=>s.taskId===f.task.id);
  assert.equal(row.aiExecution.status,'completed');assert.ok(row.aiResults.every(r=>r.languageValidation.status==='verified'));
  const calls=f.requests.map(r=>JSON.parse(r.messages[1].content)).filter(d=>d.basis);
- assert.equal(calls.length,2);assert.equal(calls[1].validationFeedback.reasonCode,'unknown_context_field');
- assert.deepEqual(row.aiResults[0].fieldEvidence,[]);assert.equal(isAIFinal(row),false);
+ assert.equal(calls.length,1);assert.equal(calls[0].validationFeedback,undefined);
+ assert.deepEqual(row.aiResults[0].fieldEvidence,[]);assert.equal(row.aiResults[0].coercion.requiresHumanReview,true);assert.equal(row.aiResults[0].coercion.changes[0].original,'demandSummary.value.text=合成需求摘要');assert.equal(isAIFinal(row),false);
 });
-test('native explicit row retry also carries field diagnostics and retains prior language candidates',async t=>{
+test('native explicit row retry retains field-removal audit and prior language candidates',async t=>{
  const f=await setup(t,{language:'zh',forcedLanguage:'en',count:1});await f.ai.start(f.task.id,'synthetic-feedback-retry');await f.ai.waitForIdle();
  const before=(await f.store.read()).state.sessions.find(s=>s.taskId===f.task.id);
  assert.ok(before.aiResults.every(r=>r.languageValidation.status==='mismatch'));
  f.setOutputLanguage('zh');f.setRuleResponse(incorrectAuxiliaryField);await f.ai.retryNativeLanguage(f.task.id,before.id);
  const after=(await f.store.read()).state.sessions.find(s=>s.id===before.id);
  assert.ok(after.aiResults.every(r=>r.languageValidation.status==='verified'));assert.deepEqual(after.nativeLanguageRetryHistory[0].beforeResults,before.aiResults);
- const last=f.requests.map(r=>JSON.parse(r.messages[1].content)).filter(d=>d.basis).at(-1);assert.equal(last.validationFeedback.path,'results[0].fieldEvidence');
+ assert.deepEqual(after.aiResults[0].fieldEvidence,[]);assert.equal(after.aiResults[0].coercion.requiresHumanReview,true);assert.equal(after.aiResults[0].coercion.changes[0].reasonCode,'unknown_context_field');
 });

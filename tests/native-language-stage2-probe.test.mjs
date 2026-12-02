@@ -56,29 +56,26 @@ for(const language of ['zh','en'])test(`same distributed ${language} CLI probe u
  assert.equal(report.inspection.results[0].languageValidation.status,'verified');assert.deepEqual(report.inspection.results[0].fieldEvidence,[]);
  assert.equal(report.inspection.results[0].evidenceQuotes[0].quote,'Sí, existe una versión azul.');
 });
-test('probe reports exact structured field failure, retains synthetic response and retries with actionable feedback',async t=>{
+test('probe drops optional invented field references with audit on the first validation attempt',async t=>{
  const {code,report,requests,stderr}=await probe(t,'zh',{invalidField:true,repairOnFeedback:true});
- assert.equal(code,0,stderr);assert.equal(report.status,'language-check-passed');assert.equal(requests.length,3);
- const failure=report.nodes.find(n=>n.status==='failed');
- assert.equal(failure.diagnostic.layer,'structured-results');assert.equal(failure.diagnostic.path,'results[0].fieldEvidence');
- assert.equal(failure.diagnostic.reasonCode,'unknown_context_field');assert.match(failure.modelContent,/demandSummary/);
- assert.equal(requests.at(-1).data.validationFeedback.path,'results[0].fieldEvidence');
+ assert.equal(code,0,stderr);assert.equal(report.status,'language-check-passed');assert.equal(requests.length,2);
+ assert.equal(report.nodes.filter(n=>n.status==='failed').length,0);
+ const result=report.inspection.results[0];assert.deepEqual(result.fieldEvidence,[]);assert.equal(result.coercion.requiresHumanReview,true);assert.equal(result.coercion.changes[0].original,'demandSummary');
 });
-test('probe never accepts invented field evidence after exhausted retries',async t=>{
+test('probe never retains invented optional field evidence',async t=>{
  const {code,report,requests}=await probe(t,'zh',{invalidField:true});
- assert.equal(code,1);assert.equal(report.status,'failed');assert.equal(requests.length,4);
- assert.equal(report.errorDiagnostic.path,'results[0].fieldEvidence');assert.equal(report.inspection,undefined);
- assert.equal(report.nodes.filter(n=>n.status==='failed'&&n.diagnostic?.reasonCode==='unknown_context_field').length,3);
+ assert.equal(code,0);assert.equal(report.status,'language-check-passed');assert.equal(requests.length,2);
+ assert.deepEqual(report.inspection.results[0].fieldEvidence,[]);assert.equal(report.inspection.results[0].coercion.changes[0].reasonCode,'unknown_context_field');
 });
-test('reported GLM zh sample fails only fieldEvidence, corrected retry preserves verdict, reason and both original quotes',async t=>{
+test('reported GLM zh sample drops only fieldEvidence and preserves verdict, reason and both original quotes',async t=>{
  const {code,report,requests}=await probe(t,'zh',{reportedSample:true,repairOnFeedback:true});
- assert.equal(code,0);assert.equal(requests.length,3);assert.equal(report.status,'language-check-passed');
- const failed=report.nodes.filter(n=>n.status==='failed');assert.equal(failed.length,1);
- assert.equal(failed[0].diagnostic.path,'results[0].fieldEvidence');assert.equal(failed[0].diagnostic.reasonCode,'unknown_context_field');
+ assert.equal(code,0);assert.equal(requests.length,2);assert.equal(report.status,'language-check-passed');
+ const failed=report.nodes.filter(n=>n.status==='failed');assert.equal(failed.length,0);
  const result=report.inspection.results[0];assert.equal(result.reason,reportedZhResult.reason);assert.equal(result.verdict,'符合');
  assert.deepEqual(result.evidence,[1,2]);assert.equal(result.confidence,0.97);assert.equal(result.languageValidation.status,'verified');assert.equal(result.evidenceValidation,undefined);
  assert.deepEqual(result.evidenceQuotes.map(q=>q.quote),reportedZhResult.evidenceQuotes.map(q=>q.quote));
  assert.deepEqual(result.referenceIds,reportedZhResult.referenceIds);
+ assert.equal(result.coercion.requiresHumanReview,true);assert.equal(result.coercion.changes[0].original,reportedZhResult.fieldEvidence[0]);
 });
 test('malformed JSON is diagnosed separately from field evidence and language, never silently repaired',async t=>{
  const {code,report}=await probe(t,'zh',{malformedJson:true});assert.equal(code,1);

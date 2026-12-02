@@ -4,13 +4,14 @@ import {matchRawQuote,rawTimeRuleIds,MAX_RAW_MATCHES_PER_RULE,RAW_QUOTE_MATCHING
 import {normalizeConfidenceValue,parseModelJson} from '../public/model-output-values.mjs';
 import {RULE_KINDS} from '../public/rule-kind.mjs';
 import {unicodeSourceQuoteFinder} from './unicode-source-quote.mjs';
+import {repairFieldEvidence} from './scene-output-repair.mjs';
 
 export const RAW_INSPECTION_PROMPT_VERSION='raw-direct-quote-v1';
 const MAX_CONTENT_CHARS=2*1024*1024;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=value=>typeof value==='string'&&Boolean(value.trim());
 const verdicts=new Set(['符合','不符合','无法判定','不适用']);
-const retryCodes=new Set(['invalid_json','invalid_envelope_or_identity','invalid_rule_set','invalid_verdict','invalid_reason','invalid_reference','invalid_confidence','invalid_consistency','invalid_quote','quote_mismatch','missing_quote','quote_match_budget']);
+const retryCodes=new Set(['invalid_json','invalid_envelope_or_identity','invalid_rule_set','invalid_verdict','invalid_reason','invalid_reference','invalid_confidence','invalid_consistency','invalid_field_evidence','invalid_quote','quote_mismatch','missing_quote','quote_match_budget']);
 const select=(value,keys)=>Object.fromEntries(keys.filter(key=>typeof value[key]==='string'||Number.isSafeInteger(value[key])).map(key=>[key,value[key]]));
 const referenceKey=(policy,section=null)=>`${encodeURIComponent(policy.id)}@${policy.version}#${encodeURIComponent(section?.id??'')}`;
 export class RawInspectionError extends Error{
@@ -89,6 +90,7 @@ function sourceTimeUnavailableResult(ruleId,raw,outputLanguage){
 export function parseRawInspectionResult(content,{session,basis,outputLanguage='zh'}={},{allowDegraded=false}={}){
  const expected=checked(session,basis);
  if(!['zh','en'].includes(outputLanguage)||typeof allowDegraded!=='boolean')invalidInput();
+ const coercions=[],fieldRepairs=new Map();
  try{
   if(typeof content!=='string'||!content.trim()||content.length>MAX_CONTENT_CHARS)invalidOutput(['invalid_json']);
   let body;try{body=parseModelJson(content);}catch{invalidOutput(['invalid_json']);}
@@ -96,7 +98,7 @@ export function parseRawInspectionResult(content,{session,basis,outputLanguage='
   const programTimeIds=new Set(expected.raw.timePolicy.mode==='unavailable'?expected.timeRuleIds:[]);
   const items=new Map(),confidenceValues=new Map();
   // Validate every core item before any final-attempt quotation degradation.
-  for(const item of body.results){
+  for(const [index,item]of body.results.entries()){
    if(!object(item)||!expected.rules.has(item.ruleId))invalidOutput(['invalid_rule_set']);
    // Known program-owned timing items are ignored before reading any model fields.
    if(programTimeIds.has(item.ruleId))continue;
@@ -105,6 +107,12 @@ export function parseRawInspectionResult(content,{session,basis,outputLanguage='
    if(!verdicts.has(item.verdict))invalidOutput(['invalid_verdict'],[item.ruleId]);
    if(!text(item.reason)||item.reason.length>20000)invalidOutput(['invalid_reason'],[item.ruleId]);
    if(!Array.isArray(item.referenceIds)||new Set(item.referenceIds).size!==item.referenceIds.length||item.referenceIds.some(id=>typeof id!=='string'||!expected.rules.get(item.ruleId).has(id)))invalidOutput(['invalid_reference'],[item.ruleId]);
+   // Raw inspection sends no contextFields; every supplied field key is unknown.
+   if(Object.hasOwn(item,'fieldEvidence')){
+    const repaired=repairFieldEvidence(item.fieldEvidence,new Set(),`results[${index}].fieldEvidence`);
+    if(!repaired)invalidOutput(['invalid_field_evidence'],[item.ruleId]);
+    fieldRepairs.set(item.ruleId,repaired);coercions.push(...repaired.changes);
+   }
    if(Object.hasOwn(item,'confidence')){const confidence=normalizeConfidenceValue(item.confidence);if(typeof confidence!=='number'||!Number.isFinite(confidence)||confidence<0||confidence>1)invalidOutput(['invalid_confidence'],[item.ruleId]);confidenceValues.set(item.ruleId,confidence);}
    if(Object.hasOwn(item,'conflictsWith')&&(!Array.isArray(item.conflictsWith)||new Set(item.conflictsWith).size!==item.conflictsWith.length||item.conflictsWith.some(id=>typeof id!=='string'||!expected.rules.has(id)||id===item.ruleId)))invalidOutput(['invalid_consistency'],[item.ruleId]);
   }
@@ -116,6 +124,8 @@ export function parseRawInspectionResult(content,{session,basis,outputLanguage='
    }
    const item=items.get(ruleId);
    const advisory=advisoryTurnRefs(item.turnRefs),base={ruleId:item.ruleId,verdict:item.verdict,reason:item.reason,evidence:[],referenceIds:[...item.referenceIds],...(Object.hasOwn(item,'confidence')?{confidence:confidenceValues.get(item.ruleId)}:{}),...(Object.hasOwn(item,'conflictsWith')?{conflictsWith:[...item.conflictsWith]}:{}),turnRefs:advisory.turnRefs};
+   const repaired=fieldRepairs.get(item.ruleId);
+   if(repaired){base.fieldEvidence=repaired.fieldEvidence;if(repaired.changes.length)base.coercion={version:1,scope:'ruleInspection',requiresHumanReview:true,changes:repaired.changes};}
    const validation={schemaVersion:1,status:'verified',textSha256:expected.raw.textSha256,evidenceMatching:RAW_QUOTE_MATCHING_VERSION,reasonCodes:[...advisory.reasonCodes]};
    const parsed=parsedQuotes(item.evidenceQuotes),accepted=[],quoteSeen=new Set(),rejected=[...parsed.rejectedQuotes],reasonCodes=[...parsed.reasonCodes];let matchCount=0;
    for(const entry of parsed.quotes){
@@ -147,6 +157,7 @@ export function parseRawInspectionResult(content,{session,basis,outputLanguage='
   return output;
  }catch(error){
   if(error instanceof RawInspectionError&&error.code==='INVALID_OUTPUT')error.traceOutput={kind:'rawInspection',content:typeof content==='string'?content.slice(0,20000):null,contentLength:typeof content==='string'?content.length:0,contentTruncated:typeof content==='string'&&content.length>20000,promptVersion:RAW_INSPECTION_PROMPT_VERSION,diagnostic:error.diagnostic};
+  if(coercions.length&&error.traceOutput)error.traceOutput.coercion={version:1,scope:'ruleInspection',requiresHumanReview:true,changes:structuredClone(coercions)};
   throw error;
  }
 }

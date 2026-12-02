@@ -84,7 +84,7 @@ for(const kind of kinds){
       'duplicate evidence':items=>items[0].evidence=[2,'2'],
       'unknown reference':items=>items[0].referenceIds=['P%2F1@V0#S%231'],
       'duplicate reference':items=>items[0].referenceIds.push(items[0].referenceIds[0]),
-      'unknown field':items=>items[0].fieldEvidence=['UNKNOWN'],
+      'nonstring field':items=>items[0].fieldEvidence=[3],
       'invented quote':items=>items[0].evidenceQuotes[0].quote='Invented answer.',
       'unlisted quote turn':items=>items[0].evidenceQuotes[0].turnId=1,
       'mismatched quote role':items=>items[0].evidenceQuotes[0].role='客户',

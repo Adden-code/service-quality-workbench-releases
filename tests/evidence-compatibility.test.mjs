@@ -63,7 +63,7 @@ for(const method of ['inspect','inspectEcommerceRow']){
       ['invalid verdict',items=>{items[0].verdict='Pass';}],
       ['missing rule',items=>{items.pop();}],
       ['duplicate rule',items=>{items[1]=structuredClone(items[0]);}],
-      ['unknown field',items=>{items[0].fieldEvidence=['unknown'];}],
+      ['nonstring field',items=>{items[0].fieldEvidence=[3];}],
       ['duplicate field',items=>{items[0].fieldEvidence=['administrator','administrator'];}],
     ];
     for(const [name,mutate] of cases)await t.test(name,async()=>{
