@@ -1,5 +1,8 @@
 // Review, execution, model, workspace and report error messages.
 export const ERROR_REVIEW01131_EN=Object.freeze({
+  "模型连续返回空响应或极短响应，传输重试已用尽，本行未保存质检结论。": "The model repeatedly returned empty or extremely short responses. Transport retries are exhausted; no inspection verdict was saved for this row.",
+  "模型连续返回空响应或极短响应，传输重试已用尽，依赖项转人工。": "The model repeatedly returned empty or extremely short responses. Transport retries are exhausted; the dependency requires human review.",
+  "① 若尚未保存归类复核，请先点击“保存分类复核”。② 在“操作步骤结构”卡片重新选择结论（该卡片已标记“需重选”）。③ 完成后再次确认本行。": "① If the classification review has not been saved, click “Save classification review” first. ② Select a verdict again in the “Reply structure” card marked “Needs reselection”. ③ Then confirm this row again.",
   "以下路径未自动处理：{0}": "These paths were not handled automatically: {0}",
   "需要另存为.xlsx": "Save as .xlsx required",
   "旧版.xls文件暂不支持。请在Excel或WPS中选择“另存为”，将文件类型设为Excel工作簿（.xlsx），保存后重新上传；仅修改文件后缀无效。": "Legacy .xls files are not supported. In Excel or WPS, choose Save As, select Excel Workbook (.xlsx), save the file, then upload it again. Renaming the extension is not enough.",

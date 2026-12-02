@@ -1,3 +1,4 @@
+import {finalReviewSource} from './public/ai-triage.mjs';
 import {nativeRouteStage} from './server/native-route-stage.mjs';
 import {factoryModelDefaults} from './public/factory-model.mjs';
 import {testFactoryModelConnection} from './server/model-bootstrap.mjs';
@@ -156,7 +157,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         const snapshot=store.transportSnapshot(),task=snapshot.state?.tasks.find(t=>t.id===executionPage[1]);if(!task)throw new WorkspaceError('任务不存在。',404);
         const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||25);
         if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw new WorkspaceError('执行明细分页无效。');
-        const rows=task.aiQueue?.rows||[];return await json(res,200,{revision:snapshot.revision,taskId:task.id,offset,total:rows.length,rows:rows.slice(offset,offset+limit).map(row=>{const session=snapshot.state.sessions.find(s=>s.id===row.sessionId),dependency=dependencyStaleness(session,task);return{...Object.fromEntries(['id','sessionId','sourceRow','status','attempts','durationMs','error'].filter(key=>row[key]!==undefined).map(key=>[key,row[key]])),batchIndex:task.aiQueue.batches?.find(b=>b.id===row.batchId)?.index??1,businessId:session?.externalId||row.sessionId,dependency:{stale:dependency.stale,canRetry:dependency.canRetry,protected:dependency.protected,count:dependency.ruleIds.length}};})});
+        const rows=task.aiQueue?.rows||[];return await json(res,200,{revision:snapshot.revision,taskId:task.id,offset,total:rows.length,rows:rows.slice(offset,offset+limit).map(row=>{const session=snapshot.state.sessions.find(s=>s.id===row.sessionId),dependency=dependencyStaleness(session,task);return{...Object.fromEntries(['id','sessionId','sourceRow','status','attempts','durationMs','error'].filter(key=>row[key]!==undefined).map(key=>[key,row[key]])),batchIndex:task.aiQueue.batches?.find(b=>b.id===row.batchId)?.index??1,businessId:session?.externalId||row.sessionId,...(session?.reviewPolicy?.version===3?{resultSource:finalReviewSource(session)}:{}),dependency:{stale:dependency.stale,canRetry:dependency.canRetry,protected:dependency.protected,count:dependency.ruleIds.length}};})});
       }
       if(pathname==='/api/diagnostics/export'){
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);

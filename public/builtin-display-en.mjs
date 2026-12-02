@@ -7,16 +7,16 @@ const rules=Object.fromEntries(np.map(([title,en],i)=>[`NP-R${String(i+1).padSta
 Object.assign(rules,{
  'EC-TIME':{'回复时效':'Reply timing','回复时效（测试规则）':'Reply timing (test rule)'},
  'EC-TEXT':{'文本质量':'Text quality','文本质量（测试规则）':'Text quality (test rule)'},
- 'EC-TARGET':{'模板化回复':'Reply targeting','针对性及批次重复（测试规则）':'Reply targeting and batch similarity (test rule)'},
- 'EC-STEPS':{'非结构化回复':'Reply structure','操作步骤结构（测试规则）':'Procedure structure (test rule)'},
- 'EC-PRIVACY':{'回复内容合规':'Reply compliance','公开回复隐私（测试规则）':'Public reply privacy (test rule)'},
+ 'EC-TARGET':{'模板化回复':'Reply targeting','针对性及批次重复':'Reply targeting','针对性及批次重复（测试规则）':'Reply targeting and batch similarity (test rule)'},
+ 'EC-STEPS':{'非结构化回复':'Reply structure','操作步骤结构':'Reply structure','操作步骤结构（测试规则）':'Procedure structure (test rule)'},
+ 'EC-PRIVACY':{'回复内容合规':'Reply compliance','公开回复隐私':'Reply compliance','公开回复隐私（测试规则）':'Public reply privacy (test rule)'},
  'EC-POLICY':{'电商评论回复五项测试口径说明（非正式制度）':'Ecommerce five-check testing criteria (not formal policy)'},
  'NP-POLICY':{'新品专项完整检核规则与案例原文索引':'Product consultation rules and original case index'},
 });
 export function builtinDisplayName(record){
  if(!record)return null;const title=record.title||record.name||record.id||'';
  if(record.english?.title&&![...record.english.title].some(c=>/\p{L}/u.test(c)&&!/\p{Script=Latin}/u.test(c)))return record.english.title;
- const direct=rules[record.id]?.[title];if(direct)return direct;
+ const direct=rules[record.ruleId??record.id]?.[title];if(direct)return direct;
  const source=String(record.id||'').match(/^NP-SOURCE-(\d{2})$/);
  if(source&&title===`NP-R${source[1]} 原文与案例`)return `NP-R${source[1]} source and examples`;
  return null;

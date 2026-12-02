@@ -12,9 +12,9 @@ installReadingControls();
 import {clientBuild} from './build-identity.mjs';
 import {taskProblemSummary} from './task-diagnostics.mjs';
 import {renderUpdate} from './render-update.mjs';
-import {usesInlineEcommerce,saveInlineEcommerce,inlineDrafts} from './ecommerce-inline-review.mjs';
+import {usesInlineEcommerce,saveInlineEcommerce,inlineDrafts,focusClassificationDependentCard} from './ecommerce-inline-review.mjs';
 import {localBasisDate,defaultSceneRuleIds} from './catalog-scenes.mjs';
-import {saveClassificationReview,readClassificationReviewForm,syncClassificationVoiceForm} from './ecommerce-classification-review.mjs';
+import {saveClassificationReview,readClassificationReviewForm,syncClassificationVoiceForm,syncClassificationChangePreview,classificationNeedsJudgment} from './ecommerce-classification-review.mjs';
 import {createRuleCalibrationManager} from './rule-calibration-ui.mjs';
 import {taskLifecycleDialog} from './task-lifecycle-ui.mjs';
 import {usableTaskState,isVoidedTask,isInactiveTask} from './task-lifecycle.mjs';
@@ -63,10 +63,10 @@ import {modelConnectionBadge} from './model-ui.mjs';
 import {createBusinessExportManager} from './business-export-manager.mjs';
 import {businessTasks} from './business-export-view.mjs';
 import {handleTaskRuleSelectionChange,handleTaskRuleSelectionAction,captureTaskRuleViewport,restoreTaskRuleViewport} from './task-rule-selection-ui.mjs';
-import {requiresHumanReview,reviewQueueBreakdown,isAIFinal} from './ai-triage.mjs';
+import {requiresHumanReview,reviewQueueBreakdown,isAIFinal,isDefaultEffectivePolicy} from './ai-triage.mjs';
 import {createReviewRoutingController,reviewNavigationBadge} from './review-routing-ui.mjs';
 import {readTriagePolicy} from './review-routing-ui.mjs';
-import {DEFAULT_REVIEW_POLICY,normalizeReviewPolicy} from './ai-triage.mjs';
+import {DEFAULT_REVIEW_POLICY,DEFAULT_EFFECTIVE_REVIEW_POLICY,normalizeReviewPolicy} from './ai-triage.mjs';
 import {createConversationCleaningManager} from './conversation-cleaning-manager.mjs';
 import {updateTaskDraftInput} from './task-draft.mjs';
 import {createImportDraftManager,restoreImportDraft} from './import-drafts-manager.mjs';
@@ -180,7 +180,7 @@ async function createEcommerceTask({file,parsed,name,reviewer,basisVersion,execu
     const selected=frozen?{version:frozen.rules[0].version,ruleIds:frozen.rules.map(r=>r.id)}:listExecutableEcommerceVersions(catalog,{asOf:date}).find(v=>ecommerceVersionKey(v)===basisVersion);
     if(!selected)throw new Error('所选电商规则版本不再可用，请重新选择已确认版本。');
     const nextCatalog=catalog,basisSnapshot=frozen||(selected.ruleSetId?createEcommerceRuleSetBasis(nextCatalog,{ruleSetId:selected.ruleSetId,version:selected.version,effectiveDate:date,now}):createBasisSnapshot(nextCatalog,{effectiveDate:date,ruleIds:[...selected.ruleIds],now}));
-    const next=createImportedTask(latest,{name,reviewer,fileName:file.name,sessions:structuredClone(parsed.sessions),source,basisSnapshot,ecReportMetadata,executionSettings:normalizeExecutionSettings(executionSettings),reviewPolicy:normalizeReviewPolicy(owner.reviewPolicy||DEFAULT_REVIEW_POLICY),sceneRuntime:owner.sceneRuntime||{},sceneOverrideReason:owner.sceneOverrideReason||'',sceneConfigurationVersion:owner.sceneConfigurationVersion,now});
+    const next=createImportedTask(latest,{name,reviewer,fileName:file.name,sessions:structuredClone(parsed.sessions),source,basisSnapshot,ecReportMetadata,executionSettings:normalizeExecutionSettings(executionSettings),reviewPolicy:normalizeReviewPolicy(owner.reviewPolicy||(parsed.sessions.every(s=>s.ecommerce)?DEFAULT_EFFECTIVE_REVIEW_POLICY:DEFAULT_REVIEW_POLICY)),sceneRuntime:owner.sceneRuntime||{},sceneOverrideReason:owner.sceneOverrideReason||'',sceneConfigurationVersion:owner.sceneConfigurationVersion,now});
     const task=next.tasks[0];owner.expectedCreated={task:structuredClone(task),sessions:structuredClone(next.sessions.filter(s=>s.taskId===task.id))};
     return{state:next,catalog:nextCatalog};
   });
@@ -435,8 +435,8 @@ function selectSession(id,redraw=true){
   if(redraw)render();
 }
 function showTaskDetail(id){ui.taskDetailId=id;go('tasks');}
-function taskReview(id){ui.showReviewRecords=false;ui.reviewSceneFilter='';ui.reviewTaskId=id;ui.reviewStatus='待确认';ui.reviewQuery='';const sessions=state.sessions.filter(s=>s.taskId===id);const next=sessions.find(requiresHumanReview)||sessions[0];if(next)selectSession(next.id,false);go('review');}
-function nextSession(){const session=nextPendingSession(scoped(),ui);if(!session){ui.showReviewRecords=false;render();return;}ui.reviewStatus='待确认';ui.reviewQuery='';ui.showReviewRecords=false;selectSession(session.id);}
+function taskReview(id){const defaultEffective=isDefaultEffectivePolicy(state.tasks.find(t=>t.id===id)?.reviewPolicy);ui.showReviewRecords=defaultEffective;ui.reviewSceneFilter='';ui.reviewTaskId=id;ui.reviewStatus=defaultEffective?'全部':'待确认';ui.reviewQuery='';const sessions=state.sessions.filter(s=>s.taskId===id);const next=defaultEffective?sessions[0]:sessions.find(requiresHumanReview)||sessions[0];if(next)selectSession(next.id,false);go('review',next?.id);ui.showReviewRecords=defaultEffective;render();}
+function nextSession(){if(isDefaultEffectivePolicy(current()?.reviewPolicy)){const rows=state.sessions.filter(s=>s.taskId===current().taskId),index=rows.findIndex(s=>s.id===ui.selectedId),next=rows[index+1];if(next){ui.reviewStatus='全部';ui.showReviewRecords=true;selectSession(next.id);return;}ui.showReviewRecords=false;render();return;}const session=nextPendingSession(scoped(),ui);if(!session){ui.showReviewRecords=false;render();return;}ui.reviewStatus='待确认';ui.reviewQuery='';ui.showReviewRecords=false;selectSession(session.id);}
 function download(data,name,mime){if(typeof data==='string'&&mime?.startsWith('text/html'))data=printableReport(data);const blob=data instanceof Blob?data:new Blob([data],{type:mime});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 async function io(){return import('./io.mjs');}
 async function parseFile(file,{selectedSheet}={}){
@@ -558,7 +558,7 @@ async function runAiTask(taskId){
   try{const saved=await workspace.startAI(taskId,runId,settings);adoptWorkspace(saved);ui.pendingAiStart=null;}
   catch(error){if(error.status)ui.pendingAiStart=null;throw error;}
   finally{lockSaving(false);}
-  render();const runningTask=state.tasks.find(t=>t.id===taskId);toast(runningTask?.aiStatus==='queued'?'任务已排队，前序结束后自动执行':runningTask?.reviewPolicy?.enabled?'AI质检已启动：有效PASS免审，不通过或不确定转人工':'AI质检已启动，校验后的初判将进入人工审核');
+  render();const runningTask=state.tasks.find(t=>t.id===taskId);toast(isDefaultEffectivePolicy(runningTask?.reviewPolicy)?(getLocale()==='en'?'AI inspection started: completed judgments take effect; blocked rows require human review.':'AI质检已启动：完整结论默认生效，强制阻断行仍须人工处理'):runningTask?.aiStatus==='queued'?'任务已排队，前序结束后自动执行':runningTask?.reviewPolicy?.enabled?'AI质检已启动：有效PASS免审，不通过或不确定转人工':'AI质检已启动，校验后的初判将进入人工审核');
 }
 function scheduleWorkspacePoll(){
   clearTimeout(pollTimer);pollTimer=setTimeout(async()=>{
@@ -687,7 +687,7 @@ document.addEventListener('click',async event=>{
     else if(action==='policy-detail')openDialog({type:'policy',id});
     else if(action==='rule-detail')openDialog({type:'rule',id});
     else if(action==='ec-inline-verdict'||action==='ec-inline-use-ai'){
-      const s=current(),rule=button.dataset.rule;if(!usesInlineEcommerce(s)||s.review.status==='已确认'||isAIFinal(s))return;
+      const s=current(),rule=button.dataset.rule;if(!usesInlineEcommerce(s)||s.review.status==='已确认'||isAIFinal(s)&&!isDefaultEffectivePolicy(s.reviewPolicy))return;
       const edits=(ui.ecInlineDrafts??={})[s.id]??={};
       if(action==='ec-inline-use-ai'){const original=s.aiResults.find(r=>r.ruleId===rule);if(original)edits[rule]=structuredClone(original);}else{const value=inlineDrafts(state,s,edits).find(d=>d.ruleId===rule);edits[rule]={...edits[rule],verdict:button.dataset.verdict,reason:value.verdict===button.dataset.verdict?value.reason:''};}
       render();document.querySelector(`[data-inline-rule="${rule}"] [data-verdict="${button.dataset.verdict||s.aiResults.find(r=>r.ruleId===rule)?.verdict}"]`)?.focus();
@@ -713,7 +713,14 @@ document.addEventListener('click',async event=>{
     }
     else if(action==='accept-ai'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>acceptAI(latest,sessionId,now),'未修改项已采用AI结论；现有人工修改保持不变',{reviewSessionId:sessionId,command:{action:'accept',sessionId,at:now}});}
     else if(action==='save-draft'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>reopenReview(latest,sessionId,now),'当前审核已暂存',{reviewSessionId:sessionId,command:{action:'reopen',sessionId,at:now}});}
-    else if(action==='ec-classification-save'){const sessionId=ui.selectedId,packet=readClassificationReviewForm(document),at=reviewNow();await commit(latest=>saveClassificationReview(latest,sessionId,packet,at),undefined,{reviewSessionId:sessionId,command:{action:'classification',sessionId,at:at,packet}});}
+    else if(action==='ec-classification-save'){
+      const sessionId=ui.selectedId,packet=readClassificationReviewForm(document),at=reviewNow();
+      await commit(latest=>saveClassificationReview(latest,sessionId,packet,at),undefined,{reviewSessionId:sessionId,deferRender:true,command:{action:'classification',sessionId,at:at,packet}});
+      const needsReselection=classificationNeedsJudgment(current(),'EC-STEPS');
+      if(needsReselection){if(ui.ecInlineDrafts?.[sessionId])delete ui.ecInlineDrafts[sessionId]['EC-STEPS'];ui.resultFilter='全部';}
+      if(ui.ecClassificationDrafts)delete ui.ecClassificationDrafts[sessionId];render();
+      if(needsReselection)focusClassificationDependentCard(document);
+    }
     else if(action==='confirm-review')openDialog({type:'confirm-review'});
     else if(action==='confirm-unreplied')openDialog({type:'confirm-unreplied'});
     else if(action==='commit-unreplied'){
@@ -783,7 +790,7 @@ function updateSearch(event){
 }
 document.addEventListener('input',event=>{const rule=event.target.dataset?.inlineReason;if(rule&&current()){const edits=(ui.ecInlineDrafts??={})[ui.selectedId]??={};edits[rule]={...edits[rule],reason:event.target.value};}});
 document.addEventListener('input',updateSearch);
-for(const eventName of ['input','change'])document.addEventListener(eventName,event=>{const keys={'ec-review-type':'evaluationType','ec-review-voc':'vocKind','ec-review-reason':'reason'},key=keys[event.target.id];if(!key||!current())return;const prior=(ui.ecClassificationDrafts??={})[ui.selectedId]??={...(current().review.classification||current().sceneCapabilities?.outputs?.ecommerceClassification?.value||{}),reason:current().review.classification?.reason||''};prior[key]=event.target.value;if(key!=='reason')prior.vocKind=syncClassificationVoiceForm(document);});
+for(const eventName of ['input','change'])document.addEventListener(eventName,event=>{const keys={'ec-review-type':'evaluationType','ec-review-voc':'vocKind','ec-review-reason':'reason'},key=keys[event.target.id];if(!key||!current())return;const prior=(ui.ecClassificationDrafts??={})[ui.selectedId]??={...(current().review.classification||current().sceneCapabilities?.outputs?.ecommerceClassification?.value||{}),reason:current().review.classification?.reason||''};prior[key]=event.target.value;if(key!=='reason')prior.vocKind=syncClassificationVoiceForm(document);syncClassificationChangePreview(document,current(),prior);});
 document.addEventListener('input',event=>updateTaskDraftInput(dialog,event.target));
 document.addEventListener('input',()=>importDraftManager.schedule());
 document.addEventListener('input',event=>{if(!sceneConfigurationManager.input(event))scenarioManager.input(event);});
@@ -831,7 +838,7 @@ document.addEventListener('change',async event=>{
   if(handleTaskRuleSelectionChange(event,{dialog,root:document.getElementById('overlay-root'),refreshBasis,renderDialog}))return;
   if(event.target.id==='input-upload'){parseFile(event.target.files[0]);return;}
   if(event.target.id==='dashboard-task')ui.dashboardTaskId=value;
-  else if(event.target.id==='review-task'){ui.showReviewRecords=false;ui.reviewSceneFilter='';ui.reviewTaskId=value;ui.reviewStatus='待确认';ui.reviewQuery='';ui.selectedId='';}
+  else if(event.target.id==='review-task'){const defaultEffective=isDefaultEffectivePolicy(state.tasks.find(t=>t.id===value)?.reviewPolicy);ui.showReviewRecords=defaultEffective;ui.reviewSceneFilter='';ui.reviewTaskId=value;ui.reviewStatus=defaultEffective?'全部':'待确认';ui.reviewQuery='';ui.selectedId='';}
   else if(event.target.id==='task-folder-filter')ui.taskFolder=value;
   else if(event.target.id==='export-task')ui.exportTaskId=value;
   else if(event.target.id==='report-repeat-imports')ui.reportRepeatImports=value;

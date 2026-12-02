@@ -7,7 +7,7 @@ import {sceneDeliverySnapshot,configuredDelivery,buildSceneDeliveryXlsx} from '.
 import {isProcessedUnknown} from './pending-resolution.mjs';
 import {EC_RULE_IDS,ecommerceTimeValues,validateEcommerceRecord,validateEcommerceSources} from './ecommerce-schema.mjs';
 import {ecommerceDeliverySource,ecommerceSourceMappingRows} from './ecommerce-delivery-source.mjs';
-import {hasCompletedAI} from './domain.mjs';
+import {hasCompletedAI,getSessionResults} from './domain.mjs';
 import {getTaskBasis} from './task-basis.mjs';
 import {isStageATimeBasis} from './ecommerce-time-results.mjs';
 import {workbook,excelSafeSheets} from './io.mjs';
@@ -16,7 +16,7 @@ import {buildEnglishDeliveryXlsx,englishDeliveryHeaders} from './report-english-
 import {reusableEnglishBaseTranslation} from './translation-language.mjs';
 import {assertRoleEvidenceSupport} from './role-evidence.mjs';
 import {freezeReviewRouting,triageConclusionPolicy,triageMetrics,pendingHumanResult,resultProvenanceSheet} from './triage-export.mjs';
-import {normalizeReviewPolicy} from './ai-triage.mjs';
+import {normalizeReviewPolicy,isFinalSession} from './ai-triage.mjs';
 import {isVoidedTask} from './task-lifecycle.mjs';
 
 export const BUSINESS_RULES=Object.freeze([
@@ -60,8 +60,9 @@ function recordSnapshot(state,task,session,basis,targetLang){
   // the frozen task language at creation; source descriptions stay verbatim.
   const english=(task.executionSnapshot?.languageExecution?.contentLanguage||targetLang)==='en';
   const historical=BUSINESS_RULES.map((rule,index)=>item(rule,raw[15+index],'historical',raw[21].trim()?`原表历史人工问题说明（未逐项拆分）：${raw[21]}`:english?'The historical human judgment in the source table has no specific issue description.':'原表历史人工结论未附具体问题说明。'));
+  const effective=task.reviewPolicy?.version===3&&isFinalSession(session)?getSessionResults(session):null;
   const qualityConfirmed=session.review?.status==='已确认'&&session.review.disposition!=='unreplied';
-  const confirmed=BUSINESS_RULES.map(rule=>item(rule,qualityConfirmed&&Object.hasOwn(session.review.drafts??{},rule.id)?session.review.drafts[rule.id]:null,'confirmed'));
+  const confirmed=BUSINESS_RULES.map(rule=>effective?item(rule,effective.find(r=>r.ruleId===rule.id)?.final,freezeReviewRouting(session,task).resultSource):item(rule,qualityConfirmed&&Object.hasOwn(session.review.drafts??{},rule.id)?session.review.drafts[rule.id]:null,'confirmed'));
   const savedTime=hasAI?session.aiResults.find(result=>result.ruleId==='EC-TIME')?.timeFacts:null;
   const matchingRun=[task.aiRun,...(task.aiRunHistory??[])].find(run=>run?.id===session.aiExecution?.runId);
   const inspectionAt=savedTime?.inspectionAt??matchingRun?.inspectionAt??'';
@@ -75,7 +76,7 @@ function aggregate(records){
   const passed=count('通过'),failed=count('不通过'),determinate=passed+failed;
   const corrected=new Set(),confirmed=new Set(),historical=new Set(),differences=new Set();
   for(const record of records)if(record.hasAI){
-    record.final.forEach((result,index)=>{if(['confirmed','historical'].includes(result.source)&&result.verdict!==record.ai[index].verdict){corrected.add(record.id);(result.source==='confirmed'?confirmed:historical).add(record.id);}});
+    record.final.forEach((result,index)=>{if(['confirmed','human_confirmed','human_changed','historical'].includes(result.source)&&result.verdict!==record.ai[index].verdict){corrected.add(record.id);(['confirmed','human_confirmed','human_changed'].includes(result.source)?confirmed:historical).add(record.id);}});
     if(record.historical.some((result,index)=>result.source!=='none'&&result.verdict!==record.ai[index].verdict))differences.add(record.id);
   }
   const quality=records.filter(record=>record.replyStatus!=='unreplied');
@@ -109,10 +110,10 @@ export function createBusinessDeliverySnapshot(state,{taskId,conclusionMode='com
   const basis=getTaskBasis(state,task),records=sessions.map(session=>recordSnapshot(state,task,session,basis,targetLang)).sort((a,b)=>a.sourceRow-b.sourceRow);
   for(const record of records){
     record.final=BUSINESS_RULES.map((_,index)=>clone(conclusionMode==='ai'?record.ai[index]:record.routing?record.confirmed[index].source!=='none'?record.confirmed[index]:record.routing.aiFinal||record.routing.exemptRuleIds?.includes(record.ai[index].id)?{...record.ai[index],source:'ai_final'}:pendingHumanResult(record.ai[index],record.routing):record.confirmed[index].source!=='none'?record.confirmed[index]:record.historical[index].source!=='none'?record.historical[index]:record.ai[index]));
-    record.finalOverall=overall(record.final,!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied');
+    record.finalOverall=conclusionMode!=='ai'&&task.reviewPolicy?.version===3&&record.routing?.needsReview?'待判定':overall(record.final,!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied');
     record.summary=!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied'?'回复正文和首次回复时间均为空，未回复单列，不作为质量通过或不通过。':record.final.filter(result=>result.verdict==='不通过').map(result=>{
-      const index=EC_RULE_IDS.indexOf(result.id),changed=record.hasAI&&['confirmed','historical'].includes(result.source)&&result.verdict!==record.ai[index].verdict;
-      const source=result.source==='confirmed'?'本次确认':result.source==='historical'?'历史人工':'AI初判';
+      const index=EC_RULE_IDS.indexOf(result.id),changed=record.hasAI&&['confirmed','human_confirmed','human_changed','historical'].includes(result.source)&&result.verdict!==record.ai[index].verdict;
+      const source=result.source==='human_changed'?'人工改判':['confirmed','human_confirmed'].includes(result.source)?'本次确认':result.source==='historical'?'历史人工':result.source==='ai_initial_effective'?'AI初判生效（未确认）':'AI初判';
       return formatBusinessReason(`${changed?'人工纠正：':''}${result.label}（${source}）：${formatBusinessReason(result.reason||'未提供具体判定理由。',{record,ruleId:result.id,maxChars:20000})}`);
     }).join('；');
   }

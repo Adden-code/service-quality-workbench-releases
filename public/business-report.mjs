@@ -18,7 +18,7 @@ const values=value=>Array.isArray(value)?value:[];
 const unique=value=>[...new Set(value)];
 const list=value=>values(value).length?unique(value).join('、'):'未提供';
 const ruleId=item=>item.ruleId||item.id;
-const sourceText=source=>({'confirmed':'本次工作台已确认复核','historical':'原表历史人工参考','ai':'AI初判','ai_final':'AI终判','pending_human':'待人工','none':'无可用结论'})[source]||'未说明';
+const sourceText=source=>({'ai_initial_effective':'AI初判生效（未确认）','human_confirmed':'人工确认','human_changed':'人工改判','confirmed':'本次工作台已确认复核','historical':'原表历史人工参考','ai':'AI初判','ai_final':'AI终判','pending_human':'待人工','none':'无可用结论'})[source]||'未说明';
 const finalPolicy=snapshot=>hasReviewPolicy(snapshot)?snapshot.basis.finalPolicy:snapshot.conclusionMode==='ai'?'仅采用AI初判':'工作台本次已确认复核 > 原表历史人工结论 > AI初判';
 const textTable=table;
 const note=(text,kind='')=>`<p class="note ${kind}">${e(text)}</p>`;
