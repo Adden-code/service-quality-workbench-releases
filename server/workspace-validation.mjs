@@ -1,8 +1,9 @@
+import {RATING_LINKED_CLASSIFICATION_POLICY} from '../public/ecommerce-classification-policy.mjs';
 import {validateLanguageTransition} from '../public/workspace-language.mjs';
 import {validateLanguageRegistry} from './workspace-language-service.mjs';
 import {validateEcReportMetadata} from '../public/ec-report-metadata.mjs';
 import {validateImportLineages} from '../public/import-lineage.mjs';
-import {requiresEcommerceClassification,classificationReviewed,classificationNeedsJudgment,validHumanClassificationFields} from '../public/ecommerce-classification-review.mjs';
+import {requiresEcommerceClassification,classificationReviewed,classificationNeedsJudgment,validHumanClassificationFields,classificationChangedFromAI,validateClassificationReviewTransition} from '../public/ecommerce-classification-review.mjs';
 import {isBusinessEcommerceBasis} from '../public/ecommerce-business-profile.mjs';
 import {validateCatalog} from '../public/catalog.mjs';
 import {isSessionCheckRule,ruleKindOf} from '../public/rule-kind.mjs';
@@ -271,6 +272,8 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   for(const task of state.tasks){
     if(trustedReview)continue;
+    if(authenticateNewSnapshots&&task.mode==='manual'&&task.scene==='电商评论回复'&&!previous?.tasks.some(t=>t.id===task.id)&&task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY)fail('评价归类冻结口径无效。');
+    if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
     try{validateTaskLifecycle(task);}catch(error){fail(error.message);}
     if(task.ecReportMetadata!==undefined){try{validateEcReportMetadata(task.ecReportMetadata);}catch(error){fail(error.message);}if(task.mode!=='manual'||task.scene!=='电商评论回复'||!state.sessions.filter(row=>row.taskId===task.id).length||state.sessions.filter(row=>row.taskId===task.id).some(row=>!row.ecommerce?.systemSource))fail('批次报告信息仅适用于业务系统23列电商来源。');}
     if(authenticateNewSnapshots&&!previous?.tasks.some(row=>row.id===task.id)&&task.mode==='manual'&&state.sessions.some(row=>row.taskId===task.id&&row.ecommerce?.systemSource)&&task.ecReportMetadata===undefined)fail('新建系统电商任务必须冻结批次报告信息，允许文本留空。');
@@ -344,7 +347,7 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
     if(!Array.isArray(session.aiResults)||!object(session.review)||!object(session.review.drafts)||!['待审核','已暂存','已确认','待补充'].includes(session.review.status)||typeof session.review.reviewer!=='string'||typeof session.review.notes!=='string'||(session.review.completedAt!==null&&typeof session.review.completedAt!=='string'))fail('会话AI结果或人工审核结构无效。');
     validateRawReviewTime(session,task);
     try{validatePendingResolution(session,task,state);}catch(error){fail(error.message);}
-    if(session.review.classification){const c=session.review.classification;if(c.origin!==undefined&&!['manual-row-failed','human-review'].includes(c.origin))fail('评价分类人工来源无效。');if(!requiresEcommerceClassification(session)||!validHumanClassificationFields(c)||c.reviewer!==session.review.reviewer||typeof c.changed!=='boolean'||c.changed!==(c.evaluationType!==session.sceneCapabilities?.outputs?.ecommerceClassification?.value?.evaluationType||c.vocKind!==session.sceneCapabilities?.outputs?.ecommerceClassification?.value?.vocKind)||!Array.isArray(session.review.classificationHistory))fail('评价分类人工复核记录无效。');}
+    if(session.review.classification){const c=session.review.classification;if(c.origin!==undefined&&!['manual-row-failed','human-review'].includes(c.origin))fail('评价分类人工来源无效。');if(!requiresEcommerceClassification(session)||!validHumanClassificationFields(c,session)||c.reviewer!==session.review.reviewer||typeof c.changed!=='boolean'||c.changed!==classificationChangedFromAI(session,c)||!Array.isArray(session.review.classificationHistory))fail('评价分类人工复核记录无效。');}
     if(session.review.status==='已确认'&&requiresEcommerceClassification(session)&&((isDefaultEffectivePolicy(session.reviewPolicy)?classificationBlocksDefault(session):!classificationReviewed(session))||session.expectedRuleIds.some(id=>classificationNeedsJudgment(session,id))))fail('确认前须复核评价归类及改判后受影响的检核项。');
     const basis=task.basisSnapshot||{rules:demoRules,policies:demoPolicies};
     if(task.mode==='manual'&&!session.ecommerce&&basis.rules.some(rule=>rule.id.startsWith('EC-')))fail('电商专用规则必须使用可验证的电商来源记录。');
@@ -459,6 +462,8 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
         if(!trustedAI&&!trustedCalibration)try{validateReturnTransition(before,after);}catch(error){fail(error.message);}
         const comparisonRecovery=trustedAI&&before.ecommerce&&before.review.status==='待审核'&&!Object.keys(before.review.drafts).length&&!before.review.notes?.trim()&&!before.review.history?.length&&before.aiResults.some(r=>r.ruleId==='EC-TARGET'&&r.comparisonAssessment?.status==='incomplete')&&after.aiExecution?.status==='completed'&&before.aiExecution.runId===after.aiExecution.runId&&equal(before.aiResults.filter(r=>r.ruleId!=='EC-TARGET'),after.aiResults.filter(r=>r.ruleId!=='EC-TARGET'));
         if(!sceneRecovery&&!nativeRecovery&&!comparisonRecovery&&before.aiDecision!==undefined&&before.aiExecution?.status==='completed'&&!equal(before.aiDecision,after.aiDecision))fail('已完成的AI终判审计记录不可改写。');
+        if(!trustedAI)try{validateClassificationReviewTransition(before,after);}catch(error){fail(error.message);}
+        if(!trustedAI&&!equal(before.review.classification,after.review.classification)&&after.review.classification&&after.review.classification.schemaVersion!==RATING_LINKED_CLASSIFICATION_POLICY)fail('新的归类复核必须遵循评分联动口径。');
         if(!trustedAI&&before.review.status!=='已确认'&&after.review.status==='已确认'&&requiresEcommerceClassification(before)&&(isDefaultEffectivePolicy(after.reviewPolicy)?classificationBlocksDefault(after):!classificationReviewed(after)))fail('请先完成人工评价分类复核，再确认五项检查。');
         if(!trustedAI&&before.aiExecution?.status==='running'&&!equal(before.review,after.review))fail('AI正在运行，完成后才能修改人工审核。');
         if(!trustedAI&&!trustedCalibration)for(const [ruleId,draft] of Object.entries(after.review.drafts)){if(draft.source==='AI接受'&&!equal(draft,before.review.drafts[ruleId])){const original=before.aiResults.find(r=>r.ruleId===ruleId);if(!original||!equal(draft,{...original,source:'AI接受'}))fail('接受AI必须完整保留AI原判；修改结论请使用人工改判并说明理由。');}}

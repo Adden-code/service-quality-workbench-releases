@@ -60,9 +60,9 @@ test('failed rows also require reselection after a genuine change; confirmed his
 test('live bilingual preview names the old and new type/voice, stays beside save and preserves draft reason',async()=>{
  const {state}=await reviewFixture01131(),s=state.sessions[0],before=structuredClone(state),locale=getLocale();
  try{for(const language of ['zh','en']){setLocale(language);
-  const draft={evaluationType:'好评正向',vocKind:'substantive',reason:'Synthetic unsaved reason'};
+  const draft={evaluationType:'好评负向',vocKind:'substantive',reason:'Synthetic unsaved reason'};
   const message=classificationChangePreview(s,draft);assert.match(message,language==='zh'?/无负面声音.*负面声音-实质问题.*操作步骤结构/:/No negative feedback.*Negative feedback.*Reply structure/);assert.doesNotMatch(message,/EC-STEPS|EC-TIME|EC-TARGET/);
-  const html=classificationReviewForm(s,draft);assert.match(html,/data-act="ec-classification-save"[^]*?<\/button><p id="ec-classification-impact"/);assert.match(html,/Synthetic unsaved reason/);assert.equal((html.match(/<optgroup /g)||[]).length,2);
+  const html=classificationReviewForm(s,draft);assert.match(html,/data-act="ec-classification-save"[^]*?<\/button><p id="ec-classification-impact"/);assert.match(html,/Synthetic unsaved reason/);assert.equal((html.match(/<optgroup /g)||[]).length,1);
   assert.doesNotMatch(html,/分类纠正后，时效|统一 24 小时时效保持原判|classification-target-impact|re-evaluate timing/);
   const node={textContent:'',hidden:true},scope={querySelector:()=>node};syncClassificationChangePreview(scope,s,draft);assert.equal(node.textContent,message);assert.equal(node.hidden,false);syncClassificationChangePreview(scope,s,s.sceneCapabilities.outputs.ecommerceClassification.value);assert.equal(node.hidden,true);
  }}finally{setLocale(locale);}assert.deepEqual(state,before);

@@ -1,5 +1,12 @@
 // Review, execution, model, workspace and report error messages.
 export const ERROR_REVIEW01131_EN=Object.freeze({
+ "分类复核历史不可改写。": "Classification review history cannot be rewritten.",
+ "分类复核历史须完整追加真实前后值。": "Append the actual before and after classification values to the review history.",
+ "归类改变后须重新核对操作步骤结构。": "After changing classification, reselect the Reply structure verdict.",
+ "归类与评分或用户声音不一致：请核对只读评价类型，选择允许的好评细分和用户声音。": "The classification conflicts with the rating or customer voice. Check the rating-derived type and choose an allowed subtype and customer voice.",
+ "AI尚未给出完整归类，请选择类型、细分和用户声音，并填写复核依据。": "AI has not provided a complete classification. Select the type, subtype and customer voice, then enter your review reason.",
+ "评价归类冻结口径无效。": "The frozen classification policy is invalid. Keep the original workspace and check the task details.",
+ "新的归类复核必须遵循评分联动口径。": "New classification reviews must follow the rating-linked policy. Reload the review form and select the allowed fields.",
   "模型连续返回空响应或极短响应，传输重试已用尽，本行未保存质检结论。": "The model repeatedly returned empty or extremely short responses. Transport retries are exhausted; no inspection verdict was saved for this row.",
   "模型连续返回空响应或极短响应，传输重试已用尽，依赖项转人工。": "The model repeatedly returned empty or extremely short responses. Transport retries are exhausted; the dependency requires human review.",
   "① 若尚未保存归类复核，请先点击“保存分类复核”。② 在“操作步骤结构”卡片重新选择结论（该卡片已标记“需重选”）。③ 完成后再次确认本行。": "① If the classification review has not been saved, click “Save classification review” first. ② Select a verdict again in the “Reply structure” card marked “Needs reselection”. ③ Then confirm this row again.",

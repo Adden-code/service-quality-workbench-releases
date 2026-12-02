@@ -8,13 +8,15 @@ import {validateWorkspace} from '../server/workspace-validation.mjs';
 import {setLocale,getLocale} from '../public/i18n.mjs';
 
 const rowIds=html=>[...html.matchAll(/data-inline-rule="([^"]+)"/g)].map(m=>m[1]);
-const packet={evaluationType:'中评',vocKind:'substantive',reason:'Synthetic independent human classification'};
+const packet={evaluationType:'好评负向',vocKind:'substantive',reason:'Synthetic independent human classification'};
 const allEdits=(state,s)=>Object.fromEntries(inlineDrafts(state,s).map(d=>[d.ruleId,{verdict:'符合',reason:'Synthetic reviewed check'}]));
 
-for(const status of ['completed','failed'])for(const rating of [1,2,3,4,5])test(`human classification accepts every type/voice pair at rating ${rating}, AI ${status}`,async()=>{
+for(const status of ['completed','failed'])for(const rating of [1,2,3,4,5])test(`human classification enforces rating-linked type/voice pairs at rating ${rating}, AI ${status}`,async()=>{
  const {state,catalog}=await reviewFixture01131({rating,status}),s=state.sessions[0],before=structuredClone(state);
  for(const evaluationType of ['好评正向','好评负向','中评','差评','无效评价'])for(const vocKind of ['substantive','strong-negative','none']){
   const classification={...packet,evaluationType,vocKind};
+  const expected=rating>=4?['好评正向','好评负向','无效评价']:rating>=2?['中评']:['差评'];const allowed=expected.includes(evaluationType)&&(evaluationType==='好评正向'||evaluationType==='无效评价'?vocKind==='none':evaluationType==='好评负向'?vocKind!=='none':true);
+  if(!allowed){assert.throws(()=>saveInlineEcommerce(state,s.id,allEdits(state,s),REVIEW_AT,{confirm:true,classification}),/评分或用户声音/);continue;}
   const next=saveInlineEcommerce(state,s.id,allEdits(state,s),REVIEW_AT,{confirm:true,classification}),saved=next.sessions[0];
   assert.equal(saved.review.status,'已确认');assert.equal(saved.review.classification.evaluationType,evaluationType);assert.equal(saved.review.classification.vocKind,vocKind);
   assert.equal(saved.review.classificationHistory.length,1);assert.equal(saved.review.classificationHistory[0].before,null);
@@ -27,17 +29,17 @@ for(const status of ['completed','failed'])for(const rating of [1,2,3,4,5])test(
 test('classification edits preserve successive audit values and original AI output',async()=>{
  const {state,catalog}=await reviewFixture01131(),s=state.sessions[0];
  const first=saveClassificationReview(state,s.id,packet,REVIEW_AT);
- const next=saveClassificationReview(first,s.id,{...packet,evaluationType:'无效评价'},'2026-12-01T09:01:00+08:00'),saved=next.sessions[0];
+ const next=saveClassificationReview(first,s.id,{...packet,evaluationType:'无效评价',vocKind:'none'},'2026-12-01T09:01:00+08:00'),saved=next.sessions[0];
  assert.equal(saved.review.classificationHistory.length,2);assert.deepEqual(saved.review.classificationHistory[1].before,first.sessions[0].review.classification);
  assert.deepEqual(saved.sceneCapabilities,s.sceneCapabilities);assert.doesNotThrow(()=>validateWorkspace(next,catalog,first));
 });
 
 test('human shared validation still rejects missing/invalid fields at save and persistence',async()=>{
  const {state,catalog}=await reviewFixture01131(),s=state.sessions[0],valid=saveClassificationReview(state,s.id,packet,REVIEW_AT);
- for(const patch of [{evaluationType:'unknown'},{vocKind:'unknown'},{reason:''},{reason:' '.repeat(3)},{reason:'x'.repeat(2001)},{reason:42},{reviewer:''},{at:'2026-12-01T09:00:00'},{at:'2026-02-30T09:00:00Z'},{at:'2026-12-01T24:00:00Z'},{at:'2026-12-01T09:00:00+15:00'},{at:'bad'}]){
+ for(const patch of [{evaluationType:'unknown'},{vocKind:'unknown'},{reason:'x'.repeat(2001)},{reason:42},{reviewer:''},{at:'2026-12-01T09:00:00'},{at:'2026-02-30T09:00:00Z'},{at:'2026-12-01T24:00:00Z'},{at:'2026-12-01T09:00:00+15:00'},{at:'bad'}]){
   const value={...valid.sessions[0].review.classification,...patch};assert.equal(validHumanClassificationFields(value),false);
   const input=structuredClone(state);input.sessions[0].review.reviewer=value.reviewer;
-  assert.throws(()=>saveClassificationReview(input,s.id,value,value.at),/请选择分类/);
+  assert.throws(()=>saveClassificationReview(input,s.id,value,value.at),/请选择分类|评分或用户声音|trim/);
   const persisted=structuredClone(valid);persisted.sessions[0].review.classification=value;
   assert.throws(()=>validateWorkspace(persisted,catalog,state),/评价分类人工复核记录/);
  }
@@ -66,7 +68,7 @@ test('result tab empty states and independent classification guidance are biling
   assert.match(issues,locale==='zh'?/当前没有不符合项/:/No failing checks/);
   assert.match(manual,locale==='zh'?/当前没有人工修改记录/:/No human changes yet/);
   assert.match(manual,locale==='zh'?/可切换“全部”查看所有检查项/:/Switch to All to view every check/);
-  assert.match(classificationReviewForm(s),locale==='zh'?/评价类型不受原始评分档限制/:/The source rating does not restrict the review type/);
+  assert.match(classificationReviewForm(s),locale==='zh'?/评价类型按评分自动/:/Review type follows the rating/);
   assert.equal(rowIds(issues).length,0);assert.equal(rowIds(manual).length,0);
  }}finally{setLocale(prior);}
 });

@@ -1,3 +1,4 @@
+import {RATING_LINKED_CLASSIFICATION_POLICY,classificationRating,projectRatingClassification,validRatingClassification} from './ecommerce-classification-policy.mjs';
 import {hasCompletedAI} from './session-result-availability.mjs';
 import {hasUnverifiedEvidence} from './evidence-status.mjs';
 import {nativeLanguageIssue} from './native-language-validation.mjs';
@@ -17,7 +18,7 @@ const requiresReview=value=>Boolean(value?.requiresHumanReview===true||value?.co
 export function classificationBlocksDefault(session){
  if(classificationReviewed(session))return false;
  const classification=session.sceneCapabilities?.outputs?.ecommerceClassification;
- return Boolean(requiresEcommerceClassification(session)&&(!classification||classification.status!=='completed'||!classification.value||requiresReview(classification)||hasUnverifiedEvidence(classification)||nativeLanguageIssue(classification)));
+ return Boolean(requiresEcommerceClassification(session)&&(!classification||classification.status!=='completed'||!classification.value||(session.classificationReviewPolicy===RATING_LINKED_CLASSIFICATION_POLICY&&!validRatingClassification(projectRatingClassification(classification.value,classificationRating(session)),classificationRating(session)))||requiresReview(classification)||hasUnverifiedEvidence(classification)||nativeLanguageIssue(classification)));
 }
 export function hasHumanChanges(session){
  return Boolean(classificationChanged(session)||Object.values(session.review?.drafts||{}).some(explicitHuman)||session.review?.history?.some(h=>h.ruleId&&explicitHuman(h.after)));

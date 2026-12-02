@@ -1,3 +1,4 @@
+import {RATING_LINKED_CLASSIFICATION_POLICY} from './ecommerce-classification-policy.mjs';
 import {normalizeEcReportMetadata} from './ec-report-metadata.mjs';
 import {hasCompletedAI,hasRawFallback} from './session-result-availability.mjs';
 import {newImportLineage,isRepeatedImport} from './import-lineage.mjs';
@@ -549,10 +550,12 @@ export function createImportedTask(state,{name,fileName,sessions,source,basisSna
     if(rawMode){const record=added.rawTranscript;added.product=record.columns.product&&record.raw[record.columns.product-1].trim()?record.raw[record.columns.product-1]:rawOptions.productDefault.trim()?rawOptions.productDefault:'未提供';}
     delete added.calibrationAssignments;delete added.ruleCalibrationRevocations;delete added.aiDecision;delete added.aiDecisionHistory;delete added.aiExecution;delete added.reviewPolicy;
     if(reviewPolicy!==undefined)added.reviewPolicy=normalizeReviewPolicy(reviewPolicy);
+    if(added.ecommerce)added.classificationReviewPolicy=RATING_LINKED_CLASSIFICATION_POLICY;
     return added;
   });
   const task={id,name:name.trim(),fileName:String(fileName||source.name),mode:'manual',scene,scenarioSnapshot:clone(frozenScenario),aiStatus:'not_run',progress:0,status:'待审核',createdAt:now,source:clone(source),basisSnapshot:clone(basisSnapshot),sessionIds:added.map(s=>s.id)};
   if(executionSnapshot)task.executionSnapshot=executionSnapshot;
+  if(added.every(row=>row.ecommerce))task.classificationReviewPolicy=RATING_LINKED_CLASSIFICATION_POLICY;
   if(frozenEcReportMetadata)task.ecReportMetadata=clone(frozenEcReportMetadata);
   if(rawMode){task.inputMode=RAW_INPUT_MODE;task.evidenceContractVersion=RAW_EVIDENCE_VERSION;task.rawImportOptions=clone(rawOptions);if(parent)task.reinspectionOf=parent.id;}
   if(importMappingSnapshot!==undefined)task.importMappingSnapshot=clone(importMappingSnapshot);
