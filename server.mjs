@@ -360,7 +360,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(pathname==='/api/workflow/runs'){await json(res,200,{runs:await traces.list(url.searchParams.get('taskId'),{compact:url.searchParams.get('compact')==='1'})});return;}
         const traceNode=pathname.match(/^\/api\/workflow\/runs\/([^/]+)\/nodes\/([^/]+)$/);
         if(traceNode){const node=await traces.readPage(traceNode[1],{nodeId:traceNode[2]});await json(res,200,node);return;}
-        const run=url.searchParams.get('summary')==='1'?await traces.readPage(pathname.slice('/api/workflow/runs/'.length),{offset:Number(url.searchParams.get('offset')||0),limit:50}):await traces.read(pathname.slice('/api/workflow/runs/'.length));if(!run)throw new WorkspaceError('运行记录不存在。',404);await json(res,200,run);return;
+        const run=url.searchParams.get('summary')==='1'?await traces.readPage(pathname.slice('/api/workflow/runs/'.length),{offset:Number(url.searchParams.get('offset')||0),limit:50,grouped:url.searchParams.get('grouped')==='1'}):await traces.read(pathname.slice('/api/workflow/runs/'.length));if(!run)throw new WorkspaceError('运行记录不存在。',404);await json(res,200,run);return;
       }
       if(pathname==='/api/model/config'){
         if(req.method==='GET'){await json(res,200,{...config.publicConfig(),executionEngine:client.engine||'native-node'});return;}

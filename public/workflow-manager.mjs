@@ -1,9 +1,10 @@
+import {workflowRetryGroups} from './workflow-retry-groups.mjs';
 import {createWorkspaceDecoder} from './workspace-decoder.mjs';
 import {html as uiHtml,uiLiteral,uiAttributes,t as uiT,translateError as uiError} from './i18n.mjs';
 import { workflowView, workflowJson } from './workflow-view.mjs';
 
-const ACTIONS = new Set(['workflow-open', 'workflow-close', 'workflow-refresh', 'workflow-node', 'workflow-copy', 'workflow-export', 'workflow-page']);
-const initial = () => ({ active: false, taskId: '', runs: [], runId: '', run: null, nodeId: '', loadingHistory: false, loadingRun: false, historyError: '', detailError: '', lastUpdated: '', lastAttemptAt: '' });
+const ACTIONS = new Set(['workflow-open', 'workflow-close', 'workflow-refresh', 'workflow-node', 'workflow-copy', 'workflow-export', 'workflow-page', 'workflow-retry-toggle']);
+const initial = () => ({ expandedRetryGroups:[], active: false, taskId: '', runs: [], runId: '', run: null, nodeId: '', loadingHistory: false, loadingRun: false, historyError: '', detailError: '', lastUpdated: '', lastAttemptAt: '' });
 
 /** Read-only, token-authenticated trace viewer. Closing invalidates every pending response. */
 export function createWorkflowManager({ getToken, openModal, closeModal, onChange = () => {}, toast = () => {}, fetchImpl = globalThis.fetch?.bind(globalThis), pollMs = 1000, download } = {}) {
@@ -48,13 +49,13 @@ export function createWorkflowManager({ getToken, openModal, closeModal, onChang
     if (showLoading) { state.loadingRun = true; notify(); }
     state.lastAttemptAt = new Date().toISOString();
     try {
-      const value = await request(`/api/workflow/runs/${encodeURIComponent(runId)}${paged?'?summary=1&offset='+(state.offset||0):''}`);
+      const value = await request(`/api/workflow/runs/${encodeURIComponent(runId)}${paged?'?summary=1&grouped=1&offset='+(state.offset||0):''}`);
       if (!current(epoch, sequence)) return false;
       if (!value || value.id !== runId || value.taskId !== state.taskId || !Array.isArray(value.nodes)) throw new Error('运行记录与当前任务不匹配，请刷新后重试。');
       const previousNode=state.run?.nodes.find(n=>n.id===state.nodeId);
       const changed = !same(state.run, value) || Boolean(state.detailError);
       state.run = value; state.detailError = ''; state.lastUpdated = new Date().toISOString();
-      if (!value.nodes.some(node => node.id === state.nodeId)) state.nodeId = (value.nodes.find(node => ['running', 'failed'].includes(node.status)) || value.nodes[0])?.id || '';
+      if (!value.nodes.some(node => node.id === state.nodeId)) state.nodeId = (value.nodes.find(node => node.status==='running'||node.status==='failed'&&!(value.retryGroups||workflowRetryGroups(value.nodes)).some(g=>g.recoveredNodeIds.includes(node.id))) || value.nodes[0])?.id || '';
       if(paged&&state.nodeId){const node=value.nodes.find(n=>n.id===state.nodeId);if(previousNode&&!previousNode.snapshotDeferred&&previousNode.id===node.id&&previousNode.status===node.status&&previousNode.completedAt===node.completedAt)Object.assign(node,previousNode);else await loadNode(epoch,sequence);}
       return changed;
     } catch (error) {
@@ -75,7 +76,7 @@ export function createWorkflowManager({ getToken, openModal, closeModal, onChang
     const changed = runId !== state.runId, sequence = begin();
     state.loadingHistory = false;
     state.runId = runId; state.detailError = '';
-    if (changed) { state.offset=0;state.run = null; state.nodeId = ''; state.lastUpdated = ''; }
+    if (changed) { state.expandedRetryGroups=[];state.offset=0;state.run = null; state.nodeId = ''; state.lastUpdated = ''; }
     try { await loadRun(epoch, sequence); }
     finally { if (current(epoch, sequence)) { notify(); schedule(epoch, sequence); } }
   }
@@ -95,7 +96,7 @@ export function createWorkflowManager({ getToken, openModal, closeModal, onChang
       const selected = (followedLatest ? state.runs[0] : state.runs.find(run => run.id === state.runId)) || state.runs[0];
       if (selected) {
         const selectionChanged = selected.id !== state.runId;
-        if (selectionChanged) { state.offset=0;state.runId = selected.id; state.run = null; state.nodeId = ''; state.lastUpdated = ''; changed = true; }
+        if (selectionChanged) { state.expandedRetryGroups=[];state.offset=0;state.runId = selected.id; state.run = null; state.nodeId = ''; state.lastUpdated = ''; changed = true; }
         if (!background || selectionChanged || !state.run || state.run.status === 'running' || state.detailError) {
           const detailChanged = await loadRun(epoch, sequence, !background || selectionChanged);
           changed = detailChanged || changed;
@@ -139,6 +140,7 @@ export function createWorkflowManager({ getToken, openModal, closeModal, onChang
     if (!state.active) return false;
     if (act === 'workflow-close') { stop(); closeModal?.(); }
     else if (act === 'workflow-refresh') await refresh();
+    else if(act==='workflow-retry-toggle'){const id=element?.dataset?.id;state.expandedRetryGroups=state.expandedRetryGroups.includes(id)?state.expandedRetryGroups.filter(x=>x!==id):[...state.expandedRetryGroups,id];notify();}
     else if(act==='workflow-page'){state.offset=Number(element.dataset.offset||0);state.nodeId='';const sequence=begin();await loadRun(owner,sequence);notify();schedule(owner,sequence);}
     else if (act === 'workflow-node') {
       if (state.run?.nodes.some(node => node.id === element?.dataset?.id)) { state.nodeId = element.dataset.id;await loadNode(); notify(); }

@@ -34,6 +34,14 @@ export const STANDARD_POLICY_TITLES_EN=Object.freeze({
 // Exact bundled source metadata only; custom edits remain source content.
 export const BUNDLED_DISPLAY_EN=Object.freeze({
  ...STANDARD_POLICY_TITLES_EN,
+ 'Sheet4已确认口径（当前执行器V1.0）':'Confirmed Sheet4 criteria (V1.0 executor)',
+ 'Sheet4已确认口径':'Confirmed Sheet4 criteria',
+ 'V2.1-A（时效升级；其他四项V1）':'V2.1-A (timing update; other four checks V1)',
+ '场景冻结口径':'Frozen scenario criteria',
+ '电商评论回复':'Ecommerce review replies',
+ '新品专项质检':'New-product consultation quality checks',
+ '电商评论回复五项检核':'Ecommerce review reply criteria',
+
  "电商评论回复五项测试口径说明（非正式制度）": "Ecommerce five-check testing criteria (not formal policy)",
  "电商评论回复首轮测试；北京时间UTC+08:00；仅核对本次导入批次，不作为正式制度。": "Initial ecommerce reply testing; Beijing time UTC+08:00; applies only to this imported batch and is not formal policy.",
  "新品产品咨询": "New-product consultation: applicable sales and retention scenarios",

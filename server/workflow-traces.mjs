@@ -1,3 +1,4 @@
+import {workflowRetryGroups,workflowTimelineItems} from '../public/workflow-retry-groups.mjs';
 import * as fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -178,13 +179,15 @@ export async function createWorkflowTraceStore({dataDir,clock=()=>new Date(),bef
     }
     await recover();
   }catch(error){await release().catch(()=>{});throw error;}
-  function pagedRun(id,{offset=0,limit=50,nodeId}={}){
+  function pagedRun(id,{offset=0,limit=50,nodeId,grouped=false}={}){
     checkId(id);const run=records.get(id);if(!run)return null;
     const parts=run.meta?.parentRunId===run.id?[...records.values()].filter(p=>p.taskId===run.taskId&&p.meta?.parentRunId===run.id).sort((a,b)=>(a.meta.part||1)-(b.meta.part||1)):[run],nodes=parts.flatMap(p=>p.nodes);
     if(nodeId){checkId(nodeId);const node=nodes.find(n=>n.id===nodeId);if(!node)throw traceError('trace_node','运行节点不存在。',404);return copy(node);}
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)throw traceError('trace_page','运行记录分页无效。');
     const result=copy({...run,nodes:[]});if(parts.length>1){result.status=parts.some(p=>p.status==='running')?'running':parts.every(p=>p.status==='completed')?'completed':parts.some(p=>p.status==='interrupted')?'interrupted':parts.some(p=>p.status==='partial'||p.status==='completed')?'partial':'failed';result.completedAt=result.status==='running'?null:parts.map(p=>p.completedAt).filter(Boolean).sort().at(-1)??null;}
-    result.nodes=nodes.slice(offset,offset+limit).map(({input,output,...node})=>({...copy(node),input:null,output:null,snapshotDeferred:true}));return{...result,metadataOnly:true,offset,totalNodes:nodes.length,completedNodes:nodes.filter(n=>n.status==='completed').length};
+    const groups=grouped?workflowRetryGroups(nodes):[],items=grouped?workflowTimelineItems(nodes,groups):nodes.map(node=>({node})),page=items.slice(offset,offset+limit),pageNodes=page.flatMap(item=>item.nodes||[item.node]);
+    if(grouped){result.retryGroups=page.filter(item=>item.group).map(item=>item.group);result.totalTimelineItems=items.length;result.pageEnd=offset+page.length;result.pageSize=limit;}
+    result.nodes=pageNodes.map(({input,output,...node})=>({...copy(node),input:null,output:null,snapshotDeferred:true}));return{...result,metadataOnly:true,offset,totalNodes:nodes.length,completedNodes:nodes.filter(n=>n.status==='completed').length};
   }
   return {
     begin(input){return serial(async()=>{

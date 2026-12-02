@@ -7,7 +7,14 @@ import {e,icon,badge,dateTime} from './ui.mjs';
 import {getSessionRules} from './task-basis.mjs';
 import {getReviewPresentation,DEFAULT_REVIEW_POLICY,DEFAULT_EFFECTIVE_REVIEW_POLICY,normalizeReviewPolicy,getReviewRouting,isAIFinal,isDefaultEffectivePolicy,returnToHumanReview} from './ai-triage.mjs';
 const L=(zh,en)=>getLocale()==='en'?en:zh;
-export const defaultEffectivePolicyDescription=()=>L('看过没改，即采用AI初判；人工改选即时生效，确认是可选操作。归类失败或待复核、需人工核对的修复、证据未核验及行失败仍须处理。AI初判生效不作为人工金标准，不要求先完成规则标定或PASS抽检。','Unchanged AI judgments take effect by default. Human changes take effect immediately; confirmation is optional. Failed or uncertain classification, repairs requiring review, unverified evidence and failed rows still require attention. Effective AI judgments are not human gold labels; calibration and PASS sampling are not prerequisites.');
+export const defaultEffectivePolicyDescription=()=>L('看过没改，即采用AI初判；人工改选即时生效，确认是可选操作。归类失败或无法确定、需人工核对的修复、证据未核验及行失败仍须处理。AI初判生效不作为人工金标准，不要求先完成规则标定或PASS抽检。','Unchanged AI judgments take effect by default. Human changes take effect immediately; confirmation is optional. Failed or uncertain classification, repairs requiring review, unverified evidence and failed rows still require attention. Effective AI judgments are not human gold labels; calibration and PASS sampling are not prerequisites.');
+
+export function reviewPolicyDescription(policy=DEFAULT_REVIEW_POLICY){
+ if(isDefaultEffectivePolicy(policy))return defaultEffectivePolicyDescription();
+ if(policy.enabled===false)return L('本任务选择人工确认制：AI初判经人工确认后才生效。','This task uses human confirmation: AI judgments take effect after human confirmation.');
+ if(policy.version===2)return L('本任务选择规则标定免审：仅已启用达标规则的符合项且证据可核验时可免审；每规则每批抽检5%，至少5条（不足5条全检），其他项由人工确认。','This task uses calibrated rule exemptions: only PASS judgments from enabled, qualified rules with verified evidence can be exempted. Sampling is 5% per rule per batch, at least 5 (all if fewer); other judgments require human confirmation.');
+ return L('本任务选择置信度门槛：符合且通过证据校验、达到门槛的会话可免审，其余由人工确认。','This task uses a confidence threshold: PASS sessions with verified evidence and sufficient confidence can be exempted; other sessions require human confirmation.');
+}
 
 const thresholdLabel=session=>Number(session.aiDecision?.confidenceThreshold??session.reviewPolicy?.confidenceThreshold??0.90).toFixed(2);
 export function triagePolicyFields(policy=DEFAULT_REVIEW_POLICY,{allowDefaultEffective=false}={}){

@@ -72,7 +72,7 @@ test('manager opens the upload stage without selecting rules or loading fictiona
   assert.match(html,/id="ec-name"[^>]*value=""[^>]*placeholder="请填写：批次名-日期"/);
   assert.match(html, /modal-backdrop/); assert.match(html, /id="ec-file"/); assert.match(html, /id="ec-name"/); assert.match(html, /id="ec-reviewer"/);
   assert.match(html,/data-act="ec-template-download"[^>]*>下载标准模板/);
-  assert.doesNotMatch(html,/一键体验|虚构Excel/);assert.match(html,/评价类型由AI归类后人工核对/);
+  assert.doesNotMatch(html,/一键体验|虚构Excel/);assert.match(html,/评价类型按评分自动填写/);
   assert.match(html,/data-act="ec-next"[^>]*disabled/);
   assert.match(html,/请填写任务名称，才能继续/);
   manager.input(event('ec-name','合成试点-20261115'));assert.match(manager.dialog(d),/本机操作标签可修改/);

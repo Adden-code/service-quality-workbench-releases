@@ -1,3 +1,4 @@
+import {verificationNotes} from './import-verification-notes.mjs';
 import {normalizeEcReportMetadata} from './ec-report-metadata.mjs';
 import {d as businessText,businessContent,translationControls} from './content-translation-ui.mjs';
 import {html as uiHtml,uiLiteral,uiAttributes,t as uiT,translateError as uiError} from './i18n.mjs';
@@ -8,7 +9,7 @@ import {DEFAULT_EXECUTION_SETTINGS,normalizeExecutionSettings} from './execution
 import { EC_HEADERS, EC_RULE_IDS } from './ecommerce-schema.mjs';
 import { e, icon, badge } from './ui.mjs';
 import {ruleSetSummary} from './rule-set-ui.mjs';
-import {triagePolicyFields,readTriagePolicy} from './review-routing-ui.mjs';
+import {triagePolicyFields,readTriagePolicy,reviewPolicyDescription} from './review-routing-ui.mjs';
 import {DEFAULT_EFFECTIVE_REVIEW_POLICY} from './ai-triage.mjs';
 import {sceneRuntimeForm,readSceneRuntime} from './scene-configuration-ui.mjs';
 import {importFlowView} from './import-flow-ui.mjs';
@@ -44,7 +45,7 @@ function preview(d) {
       const source = session.ecommerce, raw = source.raw;
       return uiHtml`<tr><td>${e(source.sheet)} · 第${e(source.row)}行</td>${textCell(raw[8])}${textCell(raw[9])}${textCell(raw[11])}<td>${e(businessText(raw[3]||uiT('未提供')))}</td></tr>`;
     }).join('')}</tbody></table></div>
-    ${d.parsed.warnings?.length ? uiHtml`<div class="soft-note warning"><div><strong>待核对提示</strong><ul>${d.parsed.warnings.map(warning => uiHtml`<li>${e(uiT(warning))}</li>`).join('')}</ul></div></div>` : ''}
+    ${d.parsed.warnings?.length ? uiHtml`<div class="soft-note warning"><div><strong>待核对提示</strong><ul>${verificationNotes(d.parsed.warnings).map(warning => uiHtml`<li>${e(uiT(warning))}</li>`).join('')}</ul></div></div>` : ''}
     ${record.schemaVersion===6?'':uiHtml`<details class="input-transcript original-source"><summary>核对来源工作表第2行原标准（仅保留原文）</summary><div class="table-wrap"><table><thead><tr><th>原列名</th><th>原标准</th></tr></thead><tbody>${[...(record?.standards||[]),...(record?.extensions?.standards||[])].map((value,index)=>value.trim()?uiHtml`<tr>${textCell(index<22?record.headers[index]:record.extensions.headers[index-22])}${textCell(value)}</tr>`:'').join('')}</tbody></table></div></details>`}${record.sourceColumns?uiHtml`<p class="hint">核心字段已按表头定位；源物理列号随任务冻结，中英文导出的源列映射表可追溯原位置。</p>`:''}</section>`;
 }
 
@@ -205,7 +206,7 @@ export function createEcommerceManager(ctx) {
       <header class="modal-head"><div><h2 id="dialog-title">新建质检任务 · 电商评论回复</h2></div><button class="icon-btn" data-act="close-modal" aria-label="关闭弹窗" ${closeDisabled}>${icon('close',18)}</button></header>
       <div class="modal-body">${creationSteps(d.step===2?2:1)}<div class="form-error" id="ec-error" role="alert">${e(uiError(d.error||''))}</div>
       ${d.step!==2?importFlowView(d,{ecommerce:true,label:'电商评论回复',preview:preview(d),extra:sheetSelection(d,frozen)+reportFields}):uiHtml`<div class="file-result">${icon('file',22)}<div><strong>${e(d.fileName)}</strong><small>${d.parsed?.sessions?.length||0}条评论 · ${e(d.reviewer)}</small></div></div>${rules}<div class="field-group"><label class="field-label" for="ec-basis-version">本次规则版本</label><select class="field" id="ec-basis-version" ${ctx.getSceneConfig?.()?'disabled':''}><option value="">请选择已确认的规则版本</option>${(d.versions||[]).map(v=>uiHtml`<option value="${e(ecommerceVersionKey(v))}" ${d.basisVersion===ecommerceVersionKey(v)?'selected':''}>${e(businessText(v.title||v.version))} · ${e(v.version)}${v.ruleSetId?` · ${e(v.ruleSetId)}`:''}</option>`).join('')}</select></div>${!d.versions?.length?uiHtml`<section class="ec-rule-confirmation"><p>当前没有已确认的受支持版本，请对照上传文件第2行原标准核对以上五项口径。</p><label class="check-label"><input type="checkbox" id="ec-confirm-rules" ${d.rulesConfirmed?'checked':''}>已核对来源工作表原标准；确认本次按北京时间连续自然时间${e(d.thresholdHours||24)}小时、同一管理员至少3条批次重复及上述五项口径执行。</label><button class="btn" data-act="ec-confirm" ${busy?'disabled':''}>确认并登记本次业务规则</button></section>`:''}<details class="input-transcript" data-dialog-disclosure="ec-settings"><summary>执行设置</summary><div class="field-group"><label class="field-label" for="ec-threshold">回复时效阈值（小时）</label><input class="field" id="ec-threshold" type="number" min="0.01" max="720" step="any" value="${e(d.thresholdHours||24)}" ${busy||ruleSet?'disabled':''}></div>${executionSettingsFields(d.executionSettings,'ec')}${ctx.getSceneConfig?.()?sceneRuntimeForm(ctx.getSceneConfig(),d.sceneRuntime,d.sceneOverrideReason,{excludeReviewPolicy:true}):''}${triagePolicyFields(d.reviewPolicy||DEFAULT_EFFECTIVE_REVIEW_POLICY,{allowDefaultEffective:true})}<p>${ruleSet?uiT('按本任务保存的时效标准计算；下方可核对本次参数。'):uiT('阈值默认24小时；修改后重新解析原文件，按本次设置覆盖时效项并随任务冻结。')}任务创建后手动开始AI执行，可暂停与继续；失败只重试未完成项，人工记录保留。</p><p>首次运行前请在工作台的模型设置中配置接口。</p></details>`}
-      <div class="soft-note">${icon('info',14)}<div>评价类型由AI归类后人工核对；原表正负向标记仅作对照，全部原列完整保留。</div><p>按规则级标定策略执行：已启用达标规则的符合项且证据校验通过才可免审，每规则每批5%强制抽检，至少5条（不足5条全检）；其余判定进入人工。关闭免审时，所有初判均须人工确认。</p></div></div>
+      <div class="soft-note">${icon('info',14)}<div>评价类型按评分自动填写，AI补充好评细分与用户声音；是否须确认按本次审核模式执行。原表正负向标记仅作对照，原列完整保留。</div><p>${e(reviewPolicyDescription(d.reviewPolicy||DEFAULT_EFFECTIVE_REVIEW_POLICY))}</p></div></div>
       <footer class="modal-footer"><small>${busy?uiT('正在处理…'):uiT('原文件、规则版本及审核记录保存在本机工作区')}</small><div><button class="btn" data-act="import-save-close" ${closeDisabled}>保存草稿并关闭</button><button class="btn" data-act="${d.step===2?'ec-back':'close-modal'}" ${closeDisabled}>${d.step===2?uiT('上一步'):uiT('取消')}</button>${d.step===2?uiHtml`<button class="btn" data-act="ec-create" ${createDisabled(d)?'disabled':''}>仅创建，稍后质检</button><button class="btn primary" data-act="ec-create-start" ${createDisabled(d)?'disabled':''}>创建并开始AI质检</button>`:uiHtml`<button class="btn primary" data-act="ec-next" ${!usable(d)||!labelsValid(d)||busy||(d.requirePreviewConfirmation&&!d.previewConfirmed)?'disabled':''}>下一步：检查标准与运行安排</button>`}</div></footer></section></div>`;
   }
 

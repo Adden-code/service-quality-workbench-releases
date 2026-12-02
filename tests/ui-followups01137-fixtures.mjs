@@ -1,0 +1,4 @@
+export function capabilityChain(row=0,statuses=['failed','failed','completed'],capability='ecommerceClassification'){
+ return statuses.flatMap((status,i)=>['model','validation'].map(step=>({id:`r${row}-a1-cap-pre-${capability}-${i+1}-${step}`,label:`Row ${row+1} · ${capability} · ${step} · ${i+1}`,status:step==='model'?'completed':status,input:{sourceRow:row+2,capability},output:step==='model'?{content:'synthetic original output'}:status==='failed'?{diagnosticId:'SQE-SYNTHETIC',content:'synthetic rejected output'}:{status:'completed'},error:step==='validation'&&status==='failed'?{code:'invalid_output',reason:'模型结果不完整或依据无效。'}:null,durationMs:12})));
+}
+export const makeRun=()=>({id:'synthetic-retry-run',taskId:'synthetic-task',engine:'native-node',status:'completed',nodes:[...capabilityChain(),...capabilityChain(1,['failed','failed','failed'])]});
