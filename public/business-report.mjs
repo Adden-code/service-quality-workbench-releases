@@ -1,5 +1,6 @@
 import {hasReportClusterPolicy,reportIssueHierarchyHtml} from './report-issue-clusters.mjs';
-import {ecReportMetadataAuditRows} from './ec-report-metadata.mjs';
+import {renderEcReportVoc} from './ec-report-voc.mjs';
+import {ecReportMetadataAuditRows,ecReportSamplingPeriod} from './ec-report-metadata.mjs';
 import {systemDeliveryView} from './ecommerce-system-delivery.mjs';
 import {evidenceAuditHtml} from './evidence-audit.mjs';
 import {configuredDelivery,buildSceneReportHtml} from './scene-delivery.mjs';
@@ -9,7 +10,7 @@ import {escapeHTML as e} from './ui.mjs';
 import {buildConsultationReportHtml} from './consultation-report.mjs';
 import {buildEnglishReportHtml} from './report-english-html.mjs';
 import {reusableEnglishBaseTranslation} from './translation-language.mjs';
-import {reportStyles,reportTable as table,rateComparisonCell,metadataHtml,caseFindingsHtml,directionHtml,clusterReasonCell,invalidFeedbackHtml,verdictHtml} from './report-presentation.mjs';
+import {reportStyles,reportTable as table,rateComparisonCell,metadataHtml,caseFindingsHtml,directionHtml,clusterReasonCell,verdictHtml} from './report-presentation.mjs';
 
 const langLabel=lang=>lang==='en'?'英文':'中文';
 const number=value=>Number.isFinite(Number(value))?Number(value):0;
@@ -100,15 +101,7 @@ function issuesHtml(snapshot,enrichment){
   return `${textTable(['检核项','最终不通过条数'],failedRules.map(row=>[row.rule.label,row.ids.length]))}${clusterHtml}<h3>Top 3 改进方向</h3>${failedRules.length<3?note(`当前只有${failedRules.length}个不通过维度，不补造第三项。`):''}<ol class="actions">${top}</ol>${note('一条记录可存在多个不通过维度，各检核项条数不直接相加为记录总数。')}`;
 }
 function vocHtml(snapshot,enrichment){
-  const scope=snapshot.records.filter(record=>['好评负向','中评'].includes(record.evaluationType)),byId=new Map(scope.map(record=>[record.id,record])),seen=new Set(),items=[];
-  for(const item of values(enrichment.vocItems))if(byId.has(item.id)&&!seen.has(item.id)){seen.add(item.id);items.push(item);}
-  const valid=items.filter(item=>item.valid===true),invalid=items.filter(item=>item.valid===false),pending=Math.max(0,scope.length-items.length),groups=new Map();
-  for(const item of valid){const key=item.scene||'其他';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);}
-  const explanation=note(`VOC仅覆盖好评负向与中评：目标范围${scope.length}条；已分析${items.length}条，有效${valid.length}条，无效${invalid.length}条，尚未完成${pending}条；范围外${snapshot.records.length-scope.length}条（含好评正向、差评及未归类）。`);
-  if(!scope.length)return explanation+note('当前冻结范围没有好评负向或中评记录。');
-  const main=groups.size?textTable(['场景','痛点概括','条数','涉及原表行号'],[...groups].sort((a,b)=>b[1].length-a[1].length).map(([scene,rows])=>[scene,unique(rows.map(row=>row.painPoint).filter(Boolean)).join('；'),rows.length,rows.map(row=>byId.get(row.id).sourceRow).join('、')])):note('VOC分析尚未完成或尚无有效场景，不把缺失分析解释为没有用户痛点。','warning');
-  const invalidHtml=invalid.length?`<h3>无效评价</h3>${invalidFeedbackHtml(invalid.map(item=>({sourceRows:byId.get(item.id).sourceRow,original:byId.get(item.id).raw22?.[8]||'原文为空',reason:item.reason||'模型未提供有效理由，需复核'})))}`:note('已完成分析的记录中暂无被标记的无效评价；未完成记录仍待分析。');
-  return explanation+main+invalidHtml+(pending?note(`VOC分析尚未完成：还有${pending}条未取得结果。`,'warning'):'');
+  return renderEcReportVoc({snapshot,enrichment,translation:(_original,record)=>translated(enrichment,record,'comment',snapshot.targetLang)});
 }
 
 const styles=reportStyles;
@@ -130,6 +123,6 @@ export function buildBusinessReportHtml(snapshot,enrichment={},options={}){
   const cases=`<h3>错误案例 · 最多10条</h3>${note('按最终不通过维度覆盖选取，时效填充优先级较低，同时保留最长已判不通过时效记录；不足数量如实展示。')}${errorCasesHtml(snapshot,enrichment,errorCases)}<h3>优秀案例 TOP 5</h3>${excellentCasesHtml(snapshot,enrichment)}`;
   const statusNotice=unfinished?`<aside class="notice">交付分析尚未完成（${e(job.status==='paused'?'已暂停':'生成中')}）。本文件是当前已保存结果，未完成或缺失内容均明确标记。</aside>`:'';
   const translationNotice=(warnings.failed||warnings.pending)?`<aside class="notice">翻译缺失：${warnings.failed}段失败，${warnings.pending}段尚未完成，涉及${warnings.affected}条记录。缺失译文不以“（同原文）”替代，不阻塞本文件导出。</aside>`:'';
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>电商评价管理质检报告 · ${e(snapshot.taskName)}</title><style>${styles}</style></head><body><main class="report"><header><div class="report-banner"><div class="eyebrow">MSS QUALITY WORKBENCH · BUSINESS DELIVERY</div><h1>电商评价管理质检报告</h1><p>${e(snapshot.taskName)}</p>${metadataHtml([['数据来源',snapshot.source?.name||'未提供'],['抽检周期',snapshot.ecReportMetadata?(snapshot.ecReportMetadata.samplingPeriod||'未提供；不以生成时间替代'):list(basis.samplingPeriods)],['结论口径',finalPolicy(snapshot)]],[['区域',list(snapshot.ecReportMetadata?basis.reportRegions:[...values(basis.regionGroups),...values(basis.regions)])],['样本量 / 生成日期',`${number(metrics.total)} 条 · ${snapshot.createdAt}`],['翻译语种',target]])}</div></header>${triageReportNotice(snapshot)}${statusNotice}${translationNotice}${section('quality-overview',1,'质检数据概况',overview)}${section('evaluation-types',2,'评价类型分布',typeDistribution)}${section('check-results',3,'五大检核项通过情况',rules)}${section('typical-cases',4,'典型案例',cases)}${section('issue-clusters',5,'不合格原因聚类与改进建议',issuesHtml(snapshot,enrichment))}${section('voice-of-customer',6,'用户评价声量聚类',vocHtml(snapshot,enrichment))}<footer class="report-footer"><h2>附注</h2><h3>生成与人工确认声明</h3><p>生成环境：${e(options.environment||'本机独立工作台')}。本报告与业务Excel使用同一冻结快照；生成后发生的工作区修改不自动改写本文件。</p><p>最终优先级：${e(finalPolicy(snapshot))}。本次工作台已确认复核记录${confirmed}条；原表历史人工参考可能来自旧规则。最终结果不能一概称为本次已人工确认，更不能用混合历史覆盖结果推导V2.1准确率。</p><p>译文、优秀案例点评、原因聚类和VOC由模型辅助生成，可能存在误译或归类偏差，需由业务人员结合原文复核。未回复只确认来源事实，不形成质量通过；分析缺失不表示没有问题。</p>${snapshot.ecReportMetadata?`<h3>批次报告信息留痕</h3>${table(['项目','内容'],ecReportMetadataAuditRows(snapshot))}`:''}${basisHtml(snapshot)}${snapshot.source?.sha256?`<p class="file-id">来源文件SHA-256：${e(snapshot.source.sha256)}</p>`:''}${job.snapshotFingerprint?`<p class="file-id">交付快照指纹：${e(job.snapshotFingerprint)}</p>`:''}</footer></main>${evidenceAuditHtml(snapshot,false)}</body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>电商评价管理质检报告 · ${e(snapshot.taskName)}</title><style>${styles}</style></head><body><main class="report"><header><div class="report-banner"><div class="eyebrow">MSS QUALITY WORKBENCH · BUSINESS DELIVERY</div><h1>电商评价管理质检报告</h1><p>${e(snapshot.taskName)}</p>${metadataHtml([['数据来源',snapshot.source?.name||'未提供'],['抽检周期',ecReportSamplingPeriod(snapshot)||'未提供；不以生成时间替代'],['结论口径',finalPolicy(snapshot)]],[['区域',list(snapshot.ecReportMetadata?basis.reportRegions:[...values(basis.regionGroups),...values(basis.regions)])],['样本量 / 生成日期',`${number(metrics.total)} 条 · ${snapshot.createdAt}`],['翻译语种',target]])}</div></header>${triageReportNotice(snapshot)}${statusNotice}${translationNotice}${section('quality-overview',1,'质检数据概况',overview)}${section('evaluation-types',2,'评价类型分布',typeDistribution)}${section('check-results',3,'五大检核项通过情况',rules)}${section('typical-cases',4,'典型案例',cases)}${section('issue-clusters',5,'不合格原因聚类与改进建议',issuesHtml(snapshot,enrichment))}${section('voice-of-customer',6,'用户评价声量聚类',vocHtml(snapshot,enrichment))}<footer class="report-footer"><h2>附注</h2><h3>生成与人工确认声明</h3><p>生成环境：${e(options.environment||'本机独立工作台')}。本报告与业务Excel使用同一冻结快照；生成后发生的工作区修改不自动改写本文件。</p><p>最终优先级：${e(finalPolicy(snapshot))}。本次工作台已确认复核记录${confirmed}条；原表历史人工参考可能来自旧规则。最终结果不能一概称为本次已人工确认，更不能用混合历史覆盖结果推导V2.1准确率。</p><p>译文、优秀案例点评、原因聚类和VOC由模型辅助生成，可能存在误译或归类偏差，需由业务人员结合原文复核。未回复只确认来源事实，不形成质量通过；分析缺失不表示没有问题。</p>${snapshot.ecReportMetadata?`<h3>批次报告信息留痕</h3>${table(['项目','内容'],ecReportMetadataAuditRows(snapshot))}`:''}${basisHtml(snapshot)}${snapshot.source?.sha256?`<p class="file-id">来源文件SHA-256：${e(snapshot.source.sha256)}</p>`:''}${job.snapshotFingerprint?`<p class="file-id">交付快照指纹：${e(job.snapshotFingerprint)}</p>`:''}</footer></main>${evidenceAuditHtml(snapshot,false)}</body></html>`;
 }
 export const buildBusinessHtmlReport=buildBusinessReportHtml;
