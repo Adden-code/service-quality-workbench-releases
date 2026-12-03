@@ -1,5 +1,5 @@
 export function followupsGuide(lang){return lang==='en'?`
-0.11.37 — Import guidance and retry history
+Import guidance and retry history
 Verification notes are bilingual and combine the same cause within each sheet. Consecutive rows use ranges; gaps remain explicit. Original warnings and source row positions are retained.
 Built-in frozen rule-set names are available in English offline. The selected version and frozen business criteria are unchanged.
 The wizard explains the selected review policy. In the default-effective mode, unchanged AI judgments take effect unless blocked by failed/uncertain classification, review-required repairs, unverified evidence or incomplete/failed rows. Human edits take effect immediately; confirmation is optional. Explicit legacy/manual modes still explain their own requirements.
@@ -7,7 +7,7 @@ In Run history, repeated attempts for one row and capability are grouped and ini
 Acceptance: import a synthetic four-row file with an unknown operator; one English note shows Rows 2–5. The frozen rule-version label has no missing-English marker. Compare default-effective and manual policies. Inspect a failed/failed/successful chain and an exhausted chain, refresh, expand and export their unchanged diagnostics. Run these checks in both languages.
 Install directly over the previous version; do not uninstall or delete the workspace. The public installer has no API key. Existing model settings and frozen task data are preserved.
 `:`
-0.11.37 — 导入提示与重试记录呈现
+导入提示与重试记录呈现
 预检提示中英双语；同一工作表、同一原因的多行合并，连续行用区间，跳行保留间隔。原始提示与物理行号不改写。
 内置“场景冻结口径”等规则集名可离线显示英文；选择的版本和冻结业务判据不变。
 向导说明随实际审核模式变化。默认生效模式下，未修改的AI初判直接生效；归类失败/无法确定、需人工复核的修复、依据未核验、行失败/未完成等阻断仍须处理。人工改选即时生效，确认可选。明确选择旧模式或人工确认制时，继续显示对应要求。
