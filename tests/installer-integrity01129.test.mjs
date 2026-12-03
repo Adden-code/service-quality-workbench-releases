@@ -18,7 +18,7 @@ test('installer rejects path traversal and duplicate expectations',async t=>{
 test('startup diagnostics are attempt-scoped and never consume a different attempt',async t=>{
  const root=await fixture(t),config={logsDir:root,rootDir:root,appPort:4186,workerPort:4192},a='a'.repeat(32),b='b'.repeat(32);
  await saveStartupFailure(config,a,{code:'WORKER_EXIT',message:'Java exited',details:{exitCode:7}});
- assert.equal(await readStartupFailure(config,b),null);const result=await readStartupFailure(config,a);assert.equal(result.details.exitCode,7);assert.equal(await readStartupFailure(config,a),null);
+ assert.equal(await readStartupFailure(config,b),null);const result=await readStartupFailure(config,a);assert.equal(result.details.exitCode,7);assert.deepEqual(await readStartupFailure(config,a),result); // keep the diagnostic for the user
 });
 test('startup output is bounded and strips known secrets and credential assignments',()=>{
  const sink=boundedOutput({MODEL_PASSWORD:'synthetic-password',WORKBENCH_BRIDGE_TOKEN:'my-bridge-token'});

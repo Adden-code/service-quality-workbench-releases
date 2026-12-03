@@ -1,3 +1,4 @@
+import {getLocale} from './i18n.mjs';
 import {verificationNotes} from './import-verification-notes.mjs';
 import {normalizeEcReportMetadata} from './ec-report-metadata.mjs';
 import {d as businessText,businessContent,translationControls} from './content-translation-ui.mjs';
@@ -117,7 +118,7 @@ export function createEcommerceManager(ctx) {
     if (act !== 'ec-template-download' && d?.type !== 'ecommerce-import') return false;
     try {
       if(act==='ec-template-download'){
-        const bytes=await createEcommerceTemplate();ctx.download(new Blob([bytes],{type:XLSX_TYPE}),TEMPLATE_NAME);
+        const bytes=await createEcommerceTemplate(getLocale());ctx.download(new Blob([bytes],{type:XLSX_TYPE}),getLocale()==='en'?'Ecommerce_System_Export_23_Columns.xlsx':TEMPLATE_NAME);
       }else if(act==='ec-next'){
         if(!usable(d))throw new Error('请先上传并核对有效的电商评论工作表。');
         if(!labelsValid(d))throw new Error('请填写任务名称和审核人标签。');

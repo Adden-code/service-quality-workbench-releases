@@ -279,8 +279,10 @@ test('自有Java始终无法退出时停止失败并保留实例身份，禁止�
 
 test('工作台创建失败会结束自有Java进程和释放端口',async t=>{
   const {startSupervisor}=await implementation();const {config}=await fixture(t);let child;
-  await assert.rejects(startSupervisor(config,{spawnWorker:(...args)=>(child=workerSpawn()(...args)),createWorkbenchServer:async()=>{throw new Error('injected');},registerSignals:false}),/工作台/);
+  const attempt='c'.repeat(32),secret='synthetic-startup-secret';
+  await assert.rejects(startSupervisor(config,{env:{...process.env,WORKBENCH_START_ATTEMPT:attempt,API_KEY:secret},spawnWorker:(...args)=>(child=workerSpawn()(...args)),createWorkbenchServer:async()=>{throw new Error('Synthetic workspace initialization failed',{cause:new Error('Synthetic confirmation invariant; token='+secret)});},registerSignals:false}),/工作台/);
   assert.ok(child.exitCode!==null||child.signalCode!==null);assert.equal(existsSync(config.instanceFile),false);const probe=http.createServer();await listen(probe,config.workerPort);await close(probe);
+  for(const file of ['startup-failure-'+attempt+'.json','portable-startup.log']){const text=await fs.readFile(path.join(config.logsDir,file),'utf8');assert.match(text,/Synthetic workspace initialization failed/);assert.match(text,/Synthetic confirmation invariant/);assert.match(text,/portable-runtime.test.mjs/);assert.doesNotMatch(text,new RegExp(secret));}
 });
 
 test('活跃未知锁拒绝启动，死进程锁才允许恢复',async t=>{

@@ -230,10 +230,11 @@ internal sealed class WorkbenchWindow : Form
         ToolStripButton home = new ToolStripButton(T("工作台首页", "Workbench home")); home.Click += delegate { if (web != null && web.CoreWebView2 != null && workbench != null) web.CoreWebView2.Navigate(workbench.AbsoluteUri); };
         browser = new ToolStripButton(T("在浏览器中打开", "Open in browser")); browser.Click += async delegate { if (workbench == null) { browserFallback = true; initialization = InitializeAsync(); await initialization; } else OpenExternal(workbench.AbsoluteUri); };
         ToolStripButton logs = new ToolStripButton(T("查看日志", "View logs")); logs.Click += delegate { OpenLogs(); };
+        ToolStripButton dataFolder = new ToolStripButton(T("打开数据目录", "Open data directory")); dataFolder.Click += delegate { try { Process.Start(new ProcessStartInfo("explorer.exe", DesktopPolicy.QuoteArgument(dataDir)) { UseShellExecute = true }); } catch (Exception error) { ShowFailure(error); } };
         repair = new ToolStripButton(T("修复安装", "Repair installation")); repair.Visible = false; repair.Click += async delegate { await RepairInstallationAsync(); };
         ToolStripButton help = new ToolStripButton(T("WebView2离线安装说明", "WebView2 offline setup")); help.Click += delegate { RuntimeHelp(); };
         ToolStripButton stop = new ToolStripButton(T("停止并退出", "Stop and exit")); stop.Click += delegate { Close(); };
-        toolbar.Items.AddRange(new ToolStripItem[] { home, retry, browser, repair, logs, help, stop }); toolbar.Dock = DockStyle.Top;
+        toolbar.Items.AddRange(new ToolStripItem[] { home, retry, browser, repair, logs, dataFolder, help, stop }); toolbar.Dock = DockStyle.Top;
         content.Dock = DockStyle.Fill; content.BackColor = Color.White; messagePanel.Dock = DockStyle.Fill; messagePanel.Padding = new Padding(32); message.Dock = DockStyle.Fill; message.TextAlign = ContentAlignment.MiddleLeft; message.Font = new Font(Font.FontFamily, 11F); messagePanel.Controls.Add(message); content.Controls.Add(messagePanel);
         StatusStrip strip = new StatusStrip(); strip.Items.Add(status); status.Spring = true; status.TextAlign = ContentAlignment.MiddleLeft;
         Controls.Add(content); Controls.Add(toolbar); Controls.Add(strip);
@@ -250,7 +251,7 @@ internal sealed class WorkbenchWindow : Form
     {
         DesktopHostException host = error as DesktopHostException;
         repair.Visible = host != null && (host.Code == "MISSING_DEPENDENCY" || host.Code == "WORKER_EXIT" || host.Code == "WORKER_SPAWN_FAILED");
-        SetMessage(T("暂未完成操作，窗口已保留。\r\n", "The operation did not complete. This window remains open.\r\n") + (host == null ? error.Message : host.Code + ": " + host.Message) + "\r\n\r\n" + T("可点击“重新连接”或“查看日志”。旧版浏览器启动/停止入口仍可使用。\r\n数据目录：", "Select Reconnect or View logs. The existing browser start/stop launchers remain available.\r\nData directory: ") + dataDir);
+        SetMessage(T("暂未完成操作，窗口已保留。\r\n", "The operation did not complete. This window remains open.\r\n") + (host == null ? error.Message : host.Code + ": " + host.Message) + "\r\n\r\n" + T("可点击“打开数据目录”获取启动诊断，或“重新连接”重试。旧版浏览器启动/停止入口仍可使用。\r\n数据目录：", "Select Open data directory for startup diagnostics, or Reconnect to retry. The existing browser start/stop launchers remain available.\r\nData directory: ") + dataDir);
         ShowWorkbench();
     }
     private bool CheckRuntime()

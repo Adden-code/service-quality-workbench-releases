@@ -75,7 +75,7 @@ test('ecommerce template has headers plus rule row and no customer records',asyn
   const module=await import('../public/ecommerce-template.mjs').catch(()=>null);assert.ok(module,'empty Sheet4 template is required');
   const bytes=await module.createEcommerceTemplate();
   const sheets=await readXlsx(bytes);
-  assert.deepEqual(Object.keys(sheets),['系统导出']);assert.equal(sheets.系统导出.length,1);assert.equal(sheets.系统导出[0].length,23);assert.equal(sheets.系统导出[0][16],'首次回复时间');
+  assert.deepEqual(Object.keys(sheets),['系统导出','填写说明']);assert.equal(sheets.系统导出.length,1);assert.equal(sheets.系统导出[0].length,23);assert.equal(sheets.系统导出[0][16],'首次回复时间');
 });
 
 test('workflow keeps raw JSON collapsed while showing actual row node errors',()=>{

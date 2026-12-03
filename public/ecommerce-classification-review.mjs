@@ -1,3 +1,4 @@
+import {legacyConfirmationApplies} from './legacy-confirmation.mjs';
 import {ratingClassificationForm,syncRatingClassificationForm} from './ecommerce-classification-form.mjs';
 import {assertTaskWritable} from './task-lifecycle.mjs';
 import {cloneReviewState,refreshTask} from './domain.mjs';
@@ -39,6 +40,7 @@ function classificationReselectionAt(s){
  return !transitions.length&&classificationChanged(s)?s.review.classification.at:null;
 }
 export function classificationNeedsJudgment(s,ruleId){
+ if(legacyConfirmationApplies(s,ruleId))return false;
  if(!classificationDependentRuleIds().includes(ruleId))return false;
  const at=classificationReselectionAt(s),draft=s.review?.drafts?.[ruleId];
  return Boolean(at&&(!draft||draft.source==='AI接受'||!s.review.history?.some(h=>h.ruleId===ruleId&&Date.parse(h.at)>=Date.parse(at))));
@@ -111,7 +113,7 @@ function legacyClassificationReviewForm(s,draft,task){
 export function classificationReviewForm(s,draft,task){
  if(!requiresEcommerceClassification(s))return '';
  const human=classificationReviewed(s)?s.review.classification:null;
- if(s.review.status==='已确认'&&s.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY&&human?.schemaVersion!==RATING_LINKED_CLASSIFICATION_POLICY)return legacyClassificationReviewForm(s,draft,task);
+ if(s.review.status==='已确认'&&s.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY&&human?.schemaVersion!==RATING_LINKED_CLASSIFICATION_POLICY)return (legacyConfirmationApplies(s,'EC-STEPS')?`<p class="soft-note">${getLocale()==='en'?'Legacy human confirmation preserved. Original draft sources and human history are unchanged; the upgrade is recorded in the audit.':'已保留旧版人工确认，原始草稿来源与人工历史未改写；升级兼容操作已留痕。'}</p>`:'')+legacyClassificationReviewForm(s,draft,task);
  const ai=s.sceneCapabilities?.outputs?.ecommerceClassification||{},effective=isDefaultEffectivePolicy(s.reviewPolicy)&&s.aiExecution?.status==='completed'&&!classificationBlocksDefault(s);
  return ratingClassificationForm(s,draft,task,{human,effective,coercion:classificationCoercionNotice(ai),impact:classificationChangePreview(s,draft||human||{})});
 }

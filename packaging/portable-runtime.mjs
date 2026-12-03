@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {productVersion} from './version.mjs';
-import {javaCoreFiles,boundedOutput,saveStartupFailure} from './startup-diagnostics.mjs';
+import {javaCoreFiles,boundedOutput,saveStartupFailure,startupErrorDetails} from './startup-diagnostics.mjs';
 
 const bundleRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // WHATWG Fetch bad ports >=1024, verified against the bundled Node 24 Undici constants.
@@ -353,7 +353,7 @@ export async function startSupervisor(config,{spawnWorker=spawn,createWorkbenchS
       app=await create({dataDir:id.dataDir,storageMode:'sharded',nativeLanguageStage:4,publicDir:config.publicDir,executionEngine:'spring-ai',bridgeToken,workerPort:config.workerPort});
       if(stopping)throw error('START_CANCELLED','工作台启动已停止。');
       await listen(app,config.appPort);
-    }catch(cause){if(cause?.portable)throw cause;throw error(cause?.code==='EADDRINUSE'?'PORT_IN_USE':'APP_START_FAILED',cause?.code==='EADDRINUSE'?`工作台端口${config.appPort}已被占用，启动已回收。`:'工作台启动失败，已回收自有执行服务。');}
+    }catch(cause){if(cause?.portable)throw cause;throw Object.assign(error(cause?.code==='EADDRINUSE'?'PORT_IN_USE':'APP_START_FAILED',cause?.code==='EADDRINUSE'?`工作台端口${config.appPort}已被占用，启动已回收。`:'工作台启动失败，已回收自有执行服务。'),{cause,details:startupErrorDetails(cause,env)});}
     if(workerExited||stopping)throw error('WORKER_EXIT','Java执行服务在启动时退出。');
     app.on('error',()=>{if(registerSignals)process.exitCode=1;void log('APP_ERROR');void stop().catch(()=>{});});
     ready=true;state='ready';finishStartup();await log('READY');

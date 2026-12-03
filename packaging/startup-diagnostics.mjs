@@ -11,6 +11,14 @@ export function boundedOutput(env={},limit=4096){
  };
 }
 const attemptPattern=/^[a-f0-9]{32}$/;
+export function startupErrorDetails(error,env={}){
+ const seen=new Set(),causes=[];let current=error;
+ while(current&&causes.length<5&&!seen.has(current)){
+  seen.add(current);const clean=(value,limit)=>{const output=boundedOutput(env,limit);output.append(value||'');return output.value();};
+  causes.push({name:clean(current.name,80),code:clean(current.code,80),message:clean(current.message,1000),stack:clean(current.stack,2000)});current=current.cause;
+ }
+ return {phase:'workbench-initialization',causes};
+}
 export async function saveStartupFailure(config,attempt,cause){
  if(!attemptPattern.test(attempt||''))return;
  const file=path.join(config.logsDir,'startup-failure-'+attempt+'.json');
@@ -21,9 +29,9 @@ export async function readStartupFailure(config,attempt){
  if(!attemptPattern.test(attempt||''))return null;
  const file=path.join(config.logsDir,'startup-failure-'+attempt+'.json');
  try{
-  const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16384)return null;
+  const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)return null;
   const value=JSON.parse(await fs.readFile(file,'utf8'));
   if(value.attempt!==attempt||value.rootDir!==config.rootDir||value.appPort!==config.appPort||value.workerPort!==config.workerPort)return null;
   return value;
- }catch{return null;}finally{await fs.unlink(file).catch(()=>{});}
+ }catch{return null;}
 }

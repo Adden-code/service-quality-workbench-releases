@@ -20,10 +20,13 @@ try{for(const locale of ['zh','en']){
  await page.goto(origin+'/synthetic-ui-probe');
  await page.evaluate(async({locale,bytes})=>{
   const {setLocale}=await import('/i18n.mjs');setLocale(locale);const {createEcommerceManager}=await import('/ecommerce-manager.mjs');let dialog;
-  window.ec=createEcommerceManager({getDialog:()=>dialog,openDialog:d=>{dialog=d;},renderDialog:()=>paint(),getRuleVersions:()=>[{title:'场景冻结口径',version:'V3.3'}],getSceneConfig:()=>null});
+  window.ec=createEcommerceManager({getDialog:()=>dialog,openDialog:d=>{dialog=d;},renderDialog:()=>paint(),getRuleVersions:()=>[{title:'场景冻结口径',version:'V3.3'}],getSceneConfig:()=>null,download:async(blob,name)=>{window.templateDownload={name,bytes:[...new Uint8Array(await blob.arrayBuffer())]};}});
   const paint=()=>document.querySelector('#probe').innerHTML=ec.dialog(dialog);window.paint=paint;window.dialog=()=>dialog;
   await ec.action('ec-open');ec.change({target:{id:'ec-file',files:[new File([new Uint8Array(bytes)],'synthetic.xlsx')]}});while(dialog.loading)await new Promise(r=>setTimeout(r,10));if(!dialog.parsed?.valid){ec.change({target:{id:"ec-sheet",value:"Sheet2"}});while(dialog.loading)await new Promise(r=>setTimeout(r,10));}paint();
  },{locale,bytes:[...new Uint8Array(bytes)]});
+ await page.evaluate(()=>ec.action('ec-template-download'));await page.waitForFunction(()=>window.templateDownload?.bytes?.length);
+ const download=await page.evaluate(()=>window.templateDownload),template=await readXlsx(new Uint8Array(download.bytes));
+ assert.equal(Object.keys(template).length,2);assert.ok(template[locale==='en'?'Instructions':'填写说明']);assert.equal(template[locale==='en'?'System export':'系统导出'][0][0],locale==='en'?'productId':'展示商品ID');
  await fs.writeFile(path.join(out,locale+'-dialog-debug.json'),JSON.stringify(await page.evaluate(()=>({parsed:dialog().parsed,error:dialog().error,fileName:dialog().fileName,loading:dialog().loading})),null,2));
  const notes=await page.locator('.soft-note.warning').innerText();assert.match(notes,/2–5/);assert.equal(await page.locator('.soft-note.warning li').count(),1);if(locale==='en')assert.doesNotMatch(notes,/[\u3400-\u9fff]/);
  await page.screenshot({path:path.join(out,locale+'-preflight.png'),fullPage:true});

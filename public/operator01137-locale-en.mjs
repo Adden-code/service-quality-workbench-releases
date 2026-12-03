@@ -1,4 +1,5 @@
 export const OPERATOR01137_EN={
+ '旧版确认兼容迁移':'Legacy confirmation compatibility migration',
  '工作表 {0} · 第 {1} 行：{2}':'Sheet {0} · Rows {1}: {2}',
  '运营商站点未识别，可在下方填写本批默认站点；不填写时统计为“未提供”。':"Operator site not recognized. Fill in a batch default site below, or these rows report 'Not provided' for region.",
  '缺少评论内容':'Review content is missing.',

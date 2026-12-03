@@ -1,3 +1,4 @@
+import {migrateLegacyConfirmations} from './legacy-confirmation-migration.mjs';
 import {nativeExecutionContext} from './native-language-execution.mjs';
 import {nativeDisplayProjection} from './native-delivery.mjs';
 import {assertNativeReportCoverage} from './native-report-language.mjs';
@@ -92,14 +93,17 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const stat=await fsOps.stat(file);workspaceExists=true;if(stat.size>MAX_WORKSPACE_BYTES)throw new Error('文件超出大小限制');
       const originalBytes=await fsOps.readFile(file),disk=JSON.parse(originalBytes.toString('utf8'));if(isRecordIndex(disk))split=true;const loaded=isRecordIndex(disk)?await readRecordDocument(directory,disk,{fsOps}):disk;
       if(!object(loaded)||loaded.schemaVersion!==1||!Number.isSafeInteger(loaded.revision)||loaded.revision<1||!Array.isArray(loaded.mutations)||new Set(loaded.mutations.map(item=>item.id)).size!==loaded.mutations.length||loaded.mutations.some(item=>!object(item)||typeof item.id!=='string'||!HASH.test(item.digest)))throw new Error('保存结构不匹配');
-      validateWorkspace(loaded.state,loaded.catalog);
+      // Always normalize recognized historical representations before current invariants.
+      // This runs even when all other migration versions are already current.
+      const confirmations=migrateLegacyConfirmations({state:loaded.state,catalog:loaded.catalog});
+      validateWorkspace(confirmations.state,confirmations.catalog);
       await verifyLanguageFiles(loaded.state,name=>fsOps.readFile(path.join(directory,name),'utf8'));
       await checkRawSources(loaded.state);
-      const business=migrateBusinessWorkspace({state:loaded.state,catalog:loaded.catalog});
+      const business=migrateBusinessWorkspace(confirmations);
       const scenes=migrateCatalogScenes({state:business.state,catalog:business.catalog});
       const kinds=migrateRuleKinds(scenes);
       const lifecycle=migrateTaskLifecycleStatus(kinds);
-      const migrated={...lifecycle,changed:business.changed||scenes.changed||kinds.changed||lifecycle.changed};
+      const migrated={...lifecycle,changed:confirmations.changed||business.changed||scenes.changed||kinds.changed||lifecycle.changed};
       if(migrated.changed){
         validateWorkspace(migrated.state,migrated.catalog);
         // A new exclusive file preserves the exact pre-migration bytes, including whitespace.
@@ -118,7 +122,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
         await writeRecords(document);
       }
     }catch(error){
-      if(error.code!=='ENOENT'||workspaceExists)throw new WorkspaceError(`工作区记录读取失败或损坏，原文件保留：${error.message}`,500);
+      if(error.code!=='ENOENT'||workspaceExists)throw Object.assign(new WorkspaceError(`工作区记录读取失败或损坏，原文件保留：${error.message}`,500),{cause:error});
       const input=typeof catalogSeed==='function'?await catalogSeed():catalogSeed;
       const sceneInput=typeof sceneSeed==='function'?await sceneSeed():sceneSeed;
       if(sceneInput&&!input)throw new WorkspaceError('内置场景配置缺少配套目录种子，未创建不完整工作区。',500);

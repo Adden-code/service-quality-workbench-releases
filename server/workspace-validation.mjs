@@ -1,3 +1,4 @@
+import {validateLegacyConfirmations} from './legacy-confirmation-migration.mjs';
 import {RATING_LINKED_CLASSIFICATION_POLICY} from '../public/ecommerce-classification-policy.mjs';
 import {validateLanguageTransition} from '../public/workspace-language.mjs';
 import {validateLanguageRegistry} from './workspace-language-service.mjs';
@@ -228,6 +229,7 @@ function validateRawReinspection(task,tasks,sessions){
  while(current){if(visited.has(current.id))fail('原文重检父任务关系不能循环。');visited.add(current.id);current=current.reinspectionOf?tasks.get(current.reinspectionOf):null;}
 }
 export function validateWorkspace(state,catalog,previous=null,{authenticateNewSnapshots=false,trustedAI=false,trustedLifecycle=false,trustedCalibration=false,trustedScene=false,trustedReview=false,trustedLanguage=false,allowNativeTaskCreation=false}={}){
+  validateLegacyConfirmations(state,previous);
   validateLanguageTransition(state,previous,{trustedLanguage,allowNativeTaskCreation});
   if(previous&&!trustedAI)for(const session of state.sessions||[]){const old=previous.sessions?.find(s=>s.id===session.id);if(!equal(session.nativeLanguageRetryHistory||[],old?.nativeLanguageRetryHistory||[]))fail('Native language retry history is server-owned and append-only.');}validateLanguageRegistry(state,previous,{trustedLanguage});
   const priorSessions=new Map((previous?.sessions||[]).map(s=>[s.id,s]));
@@ -464,6 +466,7 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
         if(!sceneRecovery&&!nativeRecovery&&!comparisonRecovery&&before.aiDecision!==undefined&&before.aiExecution?.status==='completed'&&!equal(before.aiDecision,after.aiDecision))fail('已完成的AI终判审计记录不可改写。');
         if(!trustedAI)try{validateClassificationReviewTransition(before,after);}catch(error){fail(error.message);}
         if(!trustedAI&&!equal(before.review.classification,after.review.classification)&&after.review.classification&&after.review.classification.schemaVersion!==RATING_LINKED_CLASSIFICATION_POLICY)fail('新的归类复核必须遵循评分联动口径。');
+        if(before.review.status!=='已确认'&&after.review.status==='已确认'&&after.review.legacyConfirmation){const current={...after,review:{...after.review,legacyConfirmation:undefined}};if(after.expectedRuleIds.some(id=>classificationNeedsJudgment(current,id)))fail('确认前须复核评价归类及改判后受影响的检核项。');}
         if(!trustedAI&&before.review.status!=='已确认'&&after.review.status==='已确认'&&requiresEcommerceClassification(before)&&(isDefaultEffectivePolicy(after.reviewPolicy)?classificationBlocksDefault(after):!classificationReviewed(after)))fail('请先完成人工评价分类复核，再确认五项检查。');
         if(!trustedAI&&before.aiExecution?.status==='running'&&!equal(before.review,after.review))fail('AI正在运行，完成后才能修改人工审核。');
         if(!trustedAI&&!trustedCalibration)for(const [ruleId,draft] of Object.entries(after.review.drafts)){if(draft.source==='AI接受'&&!equal(draft,before.review.drafts[ruleId])){const original=before.aiResults.find(r=>r.ruleId===ruleId);if(!original||!equal(draft,{...original,source:'AI接受'}))fail('接受AI必须完整保留AI原判；修改结论请使用人工改判并说明理由。');}}
