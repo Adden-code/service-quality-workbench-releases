@@ -1,4 +1,5 @@
 import {upgradeGuide} from './upgrade01138-guide.mjs';
+import {assertRuntimeImports} from './runtime-imports.mjs';
 import {followupsGuide} from './followups01137-guide.mjs';
 import {ratingReviewGuide} from './review01136-guide.mjs';
 import {reportRefreshGuide} from './report01135-guide.mjs';
@@ -106,6 +107,7 @@ export async function buildPortable({outputDir,nodeExe,nodeLicense,javaRuntime,j
  const languageGuide=nativePilotMaterialsFile?nativePilotReleaseGuide:nativeReleaseGuide;
  for(const rel of portableFiles){const target=path.join(root,rel);await fs.mkdir(path.dirname(target),{recursive:true});await fs.copyFile(path.join(project,rel),target);}
  await walk(path.join(project,'public'));await fs.cp(path.join(project,'public'),path.join(root,'public'),{recursive:true,filter:source=>path.basename(source)!=='ecommerce-sample.mjs'});
+ await assertRuntimeImports(root);
  await fs.mkdir(path.join(root,'runtime/node'),{recursive:true});await fs.copyFile(nodeExe,path.join(root,'runtime/node/node.exe'));await fs.copyFile(nodeLicense,path.join(root,'runtime/node/LICENSE.txt'));
  await fs.cp(javaRuntime,path.join(root,'runtime/java'),{recursive:true,dereference:true});
  await fs.mkdir(path.join(root,'service'));await fs.copyFile(jarPath,path.join(root,'service/spring-ai-worker.jar'));

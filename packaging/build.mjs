@@ -4,6 +4,7 @@ import {mkdir,copyFile,cp,readFile,writeFile,readdir,stat,access} from 'node:fs/
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {prepareFactoryResources,parseFactoryBuildArgs} from './factory-resources.mjs';
+import {assertRuntimeImports} from './runtime-imports.mjs';
 
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const payloadFiles=['packaging/version.mjs','server/workspace-records.mjs','server.mjs','launch-demo.mjs','server/workspace-store.mjs','server/workspace-validation.mjs','server/ark-client.mjs','server/model-config.mjs','server/ai-service.mjs','server/rule-preparation.mjs','server/ecommerce-engine.mjs','server/ecommerce-semantic-prompt.mjs','server/ecommerce-comparison.mjs','server/ecommerce-comparison-wire.mjs','server/workflow-contract.mjs','server/workflow-traces.mjs','server/spring-ai-bridge.mjs','server/report-enrichment.mjs','server/report-job-store.mjs','server/report-jobs.mjs','server/consultation-source.mjs','server/consultation-enrichment.mjs','server/consultation-report-plan.mjs','server/scenario-fields.mjs','server/translation-jobs.mjs','server/translation-source.mjs','server/translation-job-store.mjs','server/admin-draft-store.mjs'];
@@ -12,6 +13,7 @@ payloadFiles.push('server/raw-inspection.mjs','server/raw-source.mjs','server/ra
 payloadFiles.push('server/workspace-usage.mjs','server/workspace-archive.mjs','server/workspace-restore.mjs','server/task-deletion.mjs','server/rule-calibration.mjs');
 payloadFiles.push('server/workspace-transport.mjs','server/bounded-job-scheduler.mjs','server/startup-builtin-upgrade.mjs','server/delivery-progress.mjs','server/desktop-activity.mjs');
 payloadFiles.push('server/startup-maintenance.mjs');
+payloadFiles.push('server/legacy-confirmation-migration.mjs');
 payloadFiles.push('server/excellent-case-library.mjs');
 payloadFiles.push('server/native-language-materials.mjs','server/workspace-language-service.mjs','server/native-language-execution.mjs');
 payloadFiles.push('server/native-route-stage.mjs','server/native-pilot-materials.mjs','server/model-bootstrap.mjs');
@@ -30,6 +32,7 @@ export async function stagePayload({root,nodeRuntime,nodeLicense,catalogSeedFile
   await mkdir(path.join(payload,'runtime'),{recursive:true});
   for(const name of payloadFiles){const destination=path.join(payload,name);await mkdir(path.dirname(destination),{recursive:true});await copyFile(path.join(project,name),destination);}
   await cp(path.join(project,'public'),path.join(payload,'public'),{recursive:true});
+  await assertRuntimeImports(payload);
   await copyFile(nodeRuntime,path.join(payload,'runtime','node.exe'));
   await copyFile(nodeLicense,path.join(payload,'runtime','NODE-LICENSE.txt'));
   await copyFile(path.join(project,'packaging','使用说明.txt'),path.join(payload,'使用说明.txt'));
