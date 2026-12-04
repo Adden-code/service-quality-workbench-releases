@@ -16,6 +16,7 @@ import {prepareTaskDeletion} from '../server/task-deletion.mjs';
 const golden=fileURLToPath(new URL('./fixtures/historical-workspaces/',import.meta.url));
 const scratch=fileURLToPath(new URL('../outputs/service01139-20261204/storage-tests/',import.meta.url));
 const manifest=JSON.parse(await fs.readFile(path.join(golden,'manifest.json'),'utf8'));
+const sealedFixtures=manifest.fixtures.filter(f=>f.kind!=='unfinished');
 const hash=x=>createHash('sha256').update(x).digest('hex');
 async function fixture(t,version,options={}){
  await fs.mkdir(scratch,{recursive:true});const root=await fs.mkdtemp(path.join(scratch,'case-')),dataDir=path.join(root,'workspace');
@@ -24,10 +25,10 @@ async function fixture(t,version,options={}){
  return{root,dataDir,original:JSON.parse(await fs.readFile(path.join(dataDir,'workspace.json'),'utf8')),open:async()=>store=await createWorkspaceStore({dataDir,...options})};
 }
 test('fixed cross-version fixtures match their hash manifest and historical source commits',async()=>{
- assert.deepEqual(manifest.fixtures.map(f=>f.version),['0.11.24','0.11.30','0.11.33','0.11.38']);
+ assert.deepEqual(sealedFixtures.map(f=>f.version),['0.11.24','0.11.30','0.11.33','0.11.38']);
  for(const f of manifest.fixtures){assert.match(f.commit,/^[a-f0-9]{40}$/);assert.equal(f.historicalValidatorPassed,true);for(const entry of f.files){const bytes=await fs.readFile(path.join(golden,entry.path));assert.equal(bytes.length,entry.size);assert.equal(hash(bytes),entry.sha256);}}
 });
-for(const {version}of manifest.fixtures){
+for(const {version}of sealedFixtures){
  for(const storageMode of ['single','sharded'])test(`${version} ${storageMode}: starts read-only without changing frozen content or generating receipts`,async t=>{
   const f=await fixture(t,version,{storageMode}),store=await f.open(),loaded=await store.read();
   assert.deepEqual(loaded.state.tasks,f.original.state.tasks);assert.deepEqual(loaded.state.sessions,f.original.state.sessions);assert.deepEqual(loaded.state.activity,f.original.state.activity);

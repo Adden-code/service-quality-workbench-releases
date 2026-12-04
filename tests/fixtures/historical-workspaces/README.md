@@ -36,3 +36,15 @@ automatic built-in seed upgrade, missing/corrupt source files, broken references
 and immutable historical writes. The same stored old contract deliberately
 continues to fail the current full business validator. New and affected open
 workflows still use that validator through the mutation layer.
+
+The separate `*-unfinished` directories were generated using each same historical
+commit's `createWorkspaceStore`, `createImportedTask`, and `createAiService`.
+Each two-row synthetic NP task was actually started with a local `inspect` stub,
+paused while its first call was blocked, and released to persist that first
+unconfirmed result. The second row remained pending. Each historical validator
+accepted its persisted paused queue, scheduler, and frozen model fingerprint.
+The manifest records these additional files separately; no sealed input changed.
+Generation used `outputs/service01139-20261204/generate-unfinished-storage-fixtures.mjs`
+in the parent workspace. Tests never generate these fixtures or invoke a model.
+They cover unchanged startup/backup/restore/seed upgrade, strict unfinished edits,
+revision conflicts, immutable original results, and changed model/transport refusal.

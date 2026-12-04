@@ -103,6 +103,130 @@
           "sha256": "7a61058f3666210415c082401be57b9bd9d86de76f6dc262cfb588560ba59560"
         }
       ]
+    },
+    {
+      "version": "0.11.24",
+      "commit": "799101b9901ee556094cb0eb6bb583a61ed12bae",
+      "kind": "unfinished",
+      "path": "0.11.24-unfinished",
+      "derivation": "Generated once by this exact historical commit createWorkspaceStore/createImportedTask/createAiService; local inspect stub blocked first row, task pause called before releasing it. No model/network call. Historical validateWorkspace passed after paused queue persisted.",
+      "representation": "schemaVersion=1, two synthetic NP sessions, paused aiQueue with one completed unconfirmed row and one pending row; original aiTaskQueue and frozen model fingerprint",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionIds": [
+        "TASK-IMPORT-20261124-1-S1",
+        "TASK-IMPORT-20261124-1-S2"
+      ],
+      "files": [
+        {
+          "path": "0.11.24-unfinished/workspace.json",
+          "size": 18538,
+          "sha256": "fcb4b96178020aa30688b455d8f4080b2bd6b3216b33abde37677c446705adcf"
+        },
+        {
+          "path": "0.11.24-unfinished/sources/deaa949ac13355b66be83c6440688711d2db19bcafe6ec75e499cf246c954ec3",
+          "size": 1063,
+          "sha256": "deaa949ac13355b66be83c6440688711d2db19bcafe6ec75e499cf246c954ec3"
+        },
+        {
+          "path": "0.11.24-unfinished/sources/deaa949ac13355b66be83c6440688711d2db19bcafe6ec75e499cf246c954ec3.json",
+          "size": 171,
+          "sha256": "9ebd141e7cae70507c0da25ae9821615d49c8d73b68a243231d25aae83536e07"
+        }
+      ]
+    },
+    {
+      "version": "0.11.30",
+      "commit": "ad77b5a81342df7f704ab209f107df2981702f99",
+      "kind": "unfinished",
+      "path": "0.11.30-unfinished",
+      "derivation": "Generated once by this exact historical commit createWorkspaceStore/createImportedTask/createAiService; local inspect stub blocked first row, task pause called before releasing it. No model/network call. Historical validateWorkspace passed after paused queue persisted.",
+      "representation": "schemaVersion=1, two synthetic NP sessions, paused aiQueue with one completed unconfirmed row and one pending row; original aiTaskQueue and frozen model fingerprint",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionIds": [
+        "TASK-IMPORT-20261124-1-S1",
+        "TASK-IMPORT-20261124-1-S2"
+      ],
+      "files": [
+        {
+          "path": "0.11.30-unfinished/workspace.json",
+          "size": 18538,
+          "sha256": "348bbfd1ecc159f234217d1e189202c2d3e5d7d76977e6067ed29ff20ab5dcee"
+        },
+        {
+          "path": "0.11.30-unfinished/sources/12625c4d500f25c183fac1df8224eac75f267c53174b5cdf4671fd8a6307ed7f",
+          "size": 1063,
+          "sha256": "12625c4d500f25c183fac1df8224eac75f267c53174b5cdf4671fd8a6307ed7f"
+        },
+        {
+          "path": "0.11.30-unfinished/sources/12625c4d500f25c183fac1df8224eac75f267c53174b5cdf4671fd8a6307ed7f.json",
+          "size": 171,
+          "sha256": "7911306b0b4705db3ead4600363be1fcf347ec9ed80a07739ee9128894a3a0d4"
+        }
+      ]
+    },
+    {
+      "version": "0.11.33",
+      "commit": "0b14cf9c1468a520f7dcad842302bec54b4549d3",
+      "kind": "unfinished",
+      "path": "0.11.33-unfinished",
+      "derivation": "Generated once by this exact historical commit createWorkspaceStore/createImportedTask/createAiService; local inspect stub blocked first row, task pause called before releasing it. No model/network call. Historical validateWorkspace passed after paused queue persisted.",
+      "representation": "schemaVersion=1, two synthetic NP sessions, paused aiQueue with one completed unconfirmed row and one pending row; original aiTaskQueue and frozen model fingerprint",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionIds": [
+        "TASK-IMPORT-20261124-1-S1",
+        "TASK-IMPORT-20261124-1-S2"
+      ],
+      "files": [
+        {
+          "path": "0.11.33-unfinished/workspace.json",
+          "size": 18538,
+          "sha256": "3c703bcda548458cffa90befa71228a80c85b0aba7f80a5e57c59c563947653e"
+        },
+        {
+          "path": "0.11.33-unfinished/sources/bd0a7edf711b25100e2eecd2c30e7cdf1c3674d2e9ebb3f463ea8cc1f0daf6e3",
+          "size": 1063,
+          "sha256": "bd0a7edf711b25100e2eecd2c30e7cdf1c3674d2e9ebb3f463ea8cc1f0daf6e3"
+        },
+        {
+          "path": "0.11.33-unfinished/sources/bd0a7edf711b25100e2eecd2c30e7cdf1c3674d2e9ebb3f463ea8cc1f0daf6e3.json",
+          "size": 171,
+          "sha256": "19b5fcadf64cb41bf7b2677de8b2ffafd3a686fb9892e9656ebabbda0196216e"
+        }
+      ]
+    },
+    {
+      "version": "0.11.38",
+      "commit": "12902cc6be26d022730fabcc8f1b138e068d00eb",
+      "kind": "unfinished",
+      "path": "0.11.38-unfinished",
+      "derivation": "Generated once by this exact historical commit createWorkspaceStore/createImportedTask/createAiService; local inspect stub blocked first row, task pause called before releasing it. No model/network call. Historical validateWorkspace passed after paused queue persisted.",
+      "representation": "schemaVersion=1, two synthetic NP sessions, paused aiQueue with one completed unconfirmed row and one pending row; original aiTaskQueue and frozen model fingerprint",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionIds": [
+        "TASK-IMPORT-20261124-1-S1",
+        "TASK-IMPORT-20261124-1-S2"
+      ],
+      "files": [
+        {
+          "path": "0.11.38-unfinished/workspace.json",
+          "size": 18538,
+          "sha256": "740c814e12ce2bc13545b84eeb746a971568f9cdabb70ac785f1b596c71ca4b9"
+        },
+        {
+          "path": "0.11.38-unfinished/sources/13c2126555144ebaa5bcc4a418ec570c73982786d6fa256b7c2424bc2d58bdc3",
+          "size": 1063,
+          "sha256": "13c2126555144ebaa5bcc4a418ec570c73982786d6fa256b7c2424bc2d58bdc3"
+        },
+        {
+          "path": "0.11.38-unfinished/sources/13c2126555144ebaa5bcc4a418ec570c73982786d6fa256b7c2424bc2d58bdc3.json",
+          "size": 171,
+          "sha256": "bf05ae371517998bf34d28b8ba8edd320bda9686add119880ded1f6f64cd06c8"
+        }
+      ]
     }
   ]
 }

@@ -44,12 +44,16 @@ for(const language of ['zh','en'])test('native '+language+' full backup restores
  }
 });
 
-test('compatibility-only restore refuses native task archive before changing destination',async t=>{
+test('compatibility-only restore preserves native history and still blocks unfinished native mutations',async t=>{
  const parent=path.resolve('../outputs/service-r39-stage4-20261125/restore-tests');await fs.mkdir(parent,{recursive:true});
- const base=await fs.mkdtemp(path.join(parent,'legacy-')),source=path.join(base,'source'),target=path.join(base,'target');let manager;
- t.after(async()=>{await manager?.close();await fs.rm(base,{recursive:true,force:true});});
+ const base=await fs.mkdtemp(path.join(parent,'legacy-')),source=path.join(base,'source'),target=path.join(base,'target');let manager,store;
+ t.after(async()=>{await store?.close();await manager?.close();await fs.rm(base,{recursive:true,force:true});});
  await seedStage3Workspace({dataDir:source,language:'en'});await fs.unlink(path.join(source,'synthetic-stage3.json'));const decoded=decodeWorkspaceArchive((await encodeWorkspaceArchive(source)).bytes);
  manager=await createWorkspaceRestore({dataDir:target});
- await assert.rejects(manager.preflight(decoded),{code:'NATIVE_LANGUAGE_STAGE_PENDING'});
+ const staged=await manager.preflight(decoded);
  assert.equal(await fs.stat(path.join(target,'workspace.json')).then(()=>true,()=>false),false);
+ store=await createWorkspaceStore({dataDir:target});await store.save({baseRevision:0,mutationId:'empty',state:{schemaVersion:1,businessMigrationVersion:1,tasks:[],sessions:[],activity:[]},catalog:{schemaVersion:1,rules:[],policies:[],events:[]}});
+ await manager.apply({staged,baseRevision:1,closeServices:()=>store.close(),openServices:async()=>{store=await createWorkspaceStore({dataDir:target});}});
+ const loaded=await store.read();assert.deepEqual(loaded.state.tasks,decoded.document.state.tasks);assert.deepEqual(loaded.state.sessions,decoded.document.state.sessions);assert.deepEqual(loaded.historicalReadOnly.sessionIds,[]);
+ const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic unfinished edit';await assert.rejects(store.save({baseRevision:loaded.revision,mutationId:'native-edit-without-interpreter',state,catalog:loaded.catalog}),{code:'NATIVE_LANGUAGE_STAGE_PENDING'});assert.deepEqual(await store.read(),loaded);
 });

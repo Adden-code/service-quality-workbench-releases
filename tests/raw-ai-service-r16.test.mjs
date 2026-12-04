@@ -82,12 +82,24 @@ test('raw dependency fingerprints change with inspection cutoff, language, model
  const base={basis:task.basisSnapshot,inspectionAt:now,rawImportOptions:task.rawImportOptions,promptVersion:RAW_INSPECTION_PROMPT_VERSION,modelConfigFingerprint:'a'.repeat(64)},original=JSON.stringify(workflowDependencies(s,base));
  for(const update of [{inspectionAt:'2026-11-12T11:00:00+08:00'},{rawImportOptions:{...task.rawImportOptions,outputLanguage:'en'}},{modelConfigFingerprint:'b'.repeat(64)},{promptVersion:'synthetic-prompt-v2'},{basis:{...task.basisSnapshot,effectiveDate:'2026-11-13'}}])assert.notEqual(JSON.stringify(workflowDependencies(s,{...base,...update})),original);
 });
-test('restart rejects a tampered raw row cache fingerprint against the frozen source and execution basis',async t=>{
+test('sealed raw history preserves old derived cache fingerprints without recomputation and rejects writes',async t=>{
  const f=await fixture(t);await f.ai.start(f.taskId,'RAW-CACHE-VERIFY');await f.ai.waitForIdle();await f.ai.close();await f.store.close();
  const filename=path.join(f.dataDir,'workspace.json'),original=JSON.parse(await fs.readFile(filename,'utf8'));
+ assert.equal(original.state.tasks[0].status,'已完成');
  for(const tamper of [doc=>{doc.state.tasks[0].aiQueue.rows[0].inputSha256='f'.repeat(64);},doc=>{doc.state.tasks[0].aiQueue.fingerprint='e'.repeat(64);}]){
   const doc=structuredClone(original);tamper(doc);await fs.writeFile(filename,JSON.stringify(doc));
-  await assert.rejects(async()=>{const reopened=await createWorkspaceStore({dataDir:f.dataDir});await reopened.close();},/指纹|摘要|原文|冻结/);
+  const reopened=await createWorkspaceStore({dataDir:f.dataDir});try{const loaded=await reopened.read();assert.deepEqual(loaded.state,doc.state);const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic current edit';await assert.rejects(reopened.save({baseRevision:loaded.revision,mutationId:'edit-mismatched-cache',state,catalog:loaded.catalog}),{code:'HISTORICAL_RECORD_READ_ONLY'});assert.deepEqual(await reopened.read(),loaded);}finally{await reopened.close();}
+ }
+});
+
+test('unfinished raw resume rejects mismatched caches and a new run safely replaces the derived queue',async t=>{
+ const f=await fixture(t,{count:2,maxAttempts:1,respond:request=>request.session.externalId==='SYN-2'?'not JSON':validBody(request)});await f.ai.start(f.taskId,'RAW-PARTIAL-CACHE');await f.ai.waitForIdle();await f.ai.close();await f.store.close();
+ const filename=path.join(f.dataDir,'workspace.json'),original=JSON.parse(await fs.readFile(filename,'utf8'));assert.equal(original.state.tasks[0].aiStatus,'partial');
+ for(const tamper of [doc=>{doc.state.tasks[0].aiQueue.rows[0].inputSha256='f'.repeat(64);},doc=>{doc.state.tasks[0].aiQueue.fingerprint='e'.repeat(64);}]){
+  const doc=structuredClone(original);tamper(doc);await fs.writeFile(filename,JSON.stringify(doc));await f.restart();const before=await f.store.read(),calls=f.calls.length;
+  await assert.rejects(f.ai.resume(f.taskId),/指纹|摘要|原文|冻结/);assert.equal(f.calls.length,calls);assert.deepEqual(await f.store.read(),before);
+  await f.ai.start(f.taskId,'RAW-RETRY-'+calls);await f.ai.waitForIdle();const retried=await f.store.read();assert.equal(f.calls.length,calls+1);assert.notEqual(retried.state.tasks[0].aiQueue.fingerprint,'e'.repeat(64));assert.notEqual(retried.state.tasks[0].aiQueue.rows[0].inputSha256,'f'.repeat(64));assert.deepEqual(retried.state.sessions[0],before.state.sessions[0]);
+  await f.ai.close();await f.store.close();
  }
 });
 test('actual raw client, source store and trace files retain a failed quote attempt followed by valid recovery',async t=>{

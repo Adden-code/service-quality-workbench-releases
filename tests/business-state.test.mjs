@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import * as domain from '../public/domain.mjs';
 import * as catalogs from '../public/catalog.mjs';
 import * as ec from '../public/ecommerce-catalog.mjs';
@@ -14,11 +15,14 @@ import {loadCatalog} from '../public/catalog-controller.mjs';
 const response=value=>({ok:true,status:200,json:async()=>structuredClone(value)});
 const fixtureRoot=path.resolve('outputs/service-business-upgrade-20261103/state-test-tmp');
 async function fixtureDir(t){await fs.mkdir(fixtureRoot,{recursive:true});const dir=await fs.mkdtemp(path.join(fixtureRoot,'case-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;}
+const businessSourceBytes=Buffer.from(JSON.stringify({synthetic:true,text:'真实导入原文'}));
+const businessSource={name:'synthetic-business-import.json',size:businessSourceBytes.length,sha256:createHash('sha256').update(businessSourceBytes).digest('hex')};
+async function writeBusinessSource(dataDir){const dir=path.join(dataDir,'sources');await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,businessSource.sha256),businessSourceBytes);await fs.writeFile(path.join(dir,businessSource.sha256+'.json'),JSON.stringify(businessSource));}
 
 function oldBusinessFixture(){
   const catalog=catalogs.createCatalog(),state=domain.createInitialState();
   const basisSnapshot=createBasisSnapshot(catalog,{effectiveDate:'2026-10-30',ruleIds:['R001'],now:'2026-10-30T10:00:00+08:00'});
-  const source={name:'真实导入.json',size:8,sha256:'a'.repeat(64)};
+  const source=structuredClone(businessSource);
   const manual=domain.createImportedTask(state,{name:'应保留的业务批次',source,basisSnapshot,reviewer:'业务审核人',now:'2026-10-30T10:00:00+08:00',sessions:[{id:'REAL-001',scene:'新品产品咨询',startedAt:'2026-10-30T09:00:00+08:00',completeness:'完整',turns:[{id:1,role:'客户',text:'真实导入原文'}],reference:{originalHumanColumns:['原人工参考应保留']}}]});
   manual.sessions.at(-1).review.drafts.R001={ruleId:'R001',verdict:'符合',reason:'已人工核对',evidence:[1],referenceIds:['P001-1']};
   const task=manual.tasks[0],session=manual.sessions.at(-1);task.aiStatus='completed';
@@ -87,7 +91,7 @@ test('migration retains actual EC columns 16 to 22 and a manual task using a fro
 
 test('persisted legacy migration makes an exact unique backup before write and is idempotent',async t=>{
   const dataDir=await fixtureDir(t),before=oldBusinessFixture(),original=Buffer.from(`  ${JSON.stringify({schemaVersion:1,revision:7,...before,mutations:[]})}\r\n`),file=path.join(dataDir,'workspace.json');
-  await fs.writeFile(file,original);await fs.mkdir(path.join(dataDir,'sources'));await fs.writeFile(path.join(dataDir,'sources','retained-original'),'source bytes');
+  await fs.writeFile(file,original);await writeBusinessSource(dataDir);await fs.writeFile(path.join(dataDir,'sources','retained-original'),'source bytes');
   const store=await createWorkspaceStore({dataDir});const migrated=await store.read();await store.close();
   assert.equal(migrated.revision,8);assert.equal(migrated.state.tasks.length,1);assert.equal(migrated.state.tasks[0].mode,'manual');
   assert.deepEqual(migrated.state.tasks[0],before.state.tasks[0]);assert.deepEqual(migrated.state.sessions[0],before.state.sessions.at(-1));
@@ -99,6 +103,7 @@ test('persisted legacy migration makes an exact unique backup before write and i
 
 test('a failed pre-migration backup leaves the original workspace bytes intact',async t=>{
   const dataDir=await fixtureDir(t),before=oldBusinessFixture(),original=JSON.stringify({schemaVersion:1,revision:1,...before,mutations:[]}),file=path.join(dataDir,'workspace.json');await fs.writeFile(file,original);
+  await writeBusinessSource(dataDir);
   const fsOps={...fs,open:async(target,...args)=>{if(String(target).includes(`${path.sep}backups${path.sep}`))throw Error('backup cannot write');return fs.open(target,...args);}};
   await assert.rejects(createWorkspaceStore({dataDir,fsOps}),/备份|backup/);assert.equal(await fs.readFile(file,'utf8'),original);
 });

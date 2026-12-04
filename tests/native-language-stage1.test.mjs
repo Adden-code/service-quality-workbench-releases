@@ -117,7 +117,8 @@ test('R39 HTTP publication enforces stale bilingual review and one version, reta
 });
 test('R39 pending/native workspace cannot create a task through full or delta saves',async t=>{
  const {store}=await storeFixture(t);let view=await store.enableLanguageGovernance();
- const attempt=async code=>{const state=structuredClone(view.state);state.tasks.push({id:'SYNTHETIC-BYPASS'});await assert.rejects(store.save({baseRevision:view.revision,mutationId:crypto.randomUUID(),state,catalog:view.catalog}),{code});};
+ const catalog=createCatalog(),source=await store.putSource(Buffer.from('Synthetic gate source'),'synthetic-gate.json'),imported=createImportedTask(createBusinessState(),{name:'Synthetic language gate',source,basisSnapshot:createBasisSnapshot(catalog,{effectiveDate:'2026-11-24',ruleIds:['R004']}),reviewer:'Synthetic reviewer',sessions:[{id:'SYNTHETIC-GATE',scene:'新品产品咨询',startedAt:'2026-11-24T08:00:00Z',completeness:'完整',turns:[{id:1,role:'客户',text:'Synthetic question'}]}]});
+ const attempt=async code=>{const state={...structuredClone(view.state),tasks:imported.tasks,sessions:imported.sessions};await assert.rejects(store.save({baseRevision:view.revision,mutationId:crypto.randomUUID(),state,catalog:view.catalog}),{code});};
  await attempt('LANGUAGE_SELECTION_REQUIRED');view=await store.selectLanguage({language:'zh',actor:'operator',operationId:'zh',baseRevision:view.revision});await attempt('NATIVE_LANGUAGE_STAGE_PENDING');
- await assert.rejects(store.save({baseRevision:view.revision,mutationId:'patch-bypass',patch:{tasks:[{id:'SYNTHETIC-BYPASS'}],sessions:[],removedTasks:[],removedSessions:[],state:{}}}),{code:'NATIVE_LANGUAGE_STAGE_PENDING'});
+ await assert.rejects(store.save({baseRevision:view.revision,mutationId:'patch-bypass',patch:{tasks:imported.tasks,sessions:imported.sessions,removedTasks:[],removedSessions:[],state:{}}}),{code:'NATIVE_LANGUAGE_STAGE_PENDING'});
 });
