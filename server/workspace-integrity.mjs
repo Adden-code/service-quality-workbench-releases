@@ -69,6 +69,35 @@ function reviewHistory(review,context){
   for(const side of ['before','after'])if(event[side]!=null){if(!object(event[side]))fail('审核历史快照结构无效。');strings(event[side],auditText,'审核历史快照');if(key==='history')resultShape(event[side],context,true);}
  }
 }
+function queueShape(queue,task){
+ if(!object(queue))fail('任务队列结构无效。');strings(queue,['status','phase'],'任务队列');
+ const taskSessions=new Set(task.sessionIds),rows=objects(queue.rows,'任务队列行'),rowIds=new Set(),batches=new Map(records(queue.batches,'任务队列批次').map(batch=>[batch.id,batch])),membership=new Map();
+ const sessionRefs=(value,label)=>{const refs=ids(value,label);if(refs.some(id=>!taskSessions.has(id)))fail(`${label}会话关联不存在。`);return refs;};
+ for(const batch of batches.values()){
+  strings(batch,['status'],'任务队列批次');
+  for(const id of sessionRefs(batch.sessionIds,'批次')){if(membership.has(id))fail('会话重复关联队列批次。');membership.set(id,batch.id);}
+ }
+ for(const row of rows){
+  text(row.sessionId,'队列会话标识');if(rowIds.has(row.sessionId))fail('任务队列会话标识重复。');rowIds.add(row.sessionId);
+  if(!taskSessions.has(row.sessionId)||!batches.has(row.batchId)||membership.get(row.sessionId)!==row.batchId)fail('任务队列行与批次会话关联不一致。');
+  strings(row,['status'],'任务队列行');if(row.capabilityRecovery!==undefined)objects(row.capabilityRecovery,'能力恢复历史');
+ }
+ if(rowIds.size!==taskSessions.size||membership.size!==rowIds.size)fail('任务队列批次与会话覆盖不一致。');
+ if(queue.comparison==null)return;
+ const comparison=queue.comparison;if(!object(comparison))fail('比较队列结构无效。');strings(comparison,['status'],'比较队列');
+ const representatives=new Map(records(comparison.representatives===undefined?[]:comparison.representatives,'比较代表').map(rep=>[rep.id,rep]));
+ for(const rep of representatives.values()){sessionRefs(rep.sessionIds,'比较代表');strings(rep,['agent','reply'],'比较代表');}
+ for(const key of ['groups','exactGroups'])if(key==='groups'||comparison[key]!==undefined)for(const group of objects(comparison[key],'比较分组')){sessionRefs(group.sessionIds,'比较分组');strings(group,['kind','reason'],'比较分组');}
+ for(const block of records(comparison.blocks,'比较块')){
+  strings(block,['status','kind'],'比较块');const refs=new Set(ids(block.representativeIds,'比较块代表'));if([...refs].some(id=>!representatives.has(id)))fail('比较块引用的代表不存在。');
+  for(const key of ['leftIds','rightIds'])if(ids(block[key],'比较块分侧').some(id=>!refs.has(id)))fail('比较块分侧引用不属于本块。');
+  for(const key of ['result','partialResult'])if(block[key]!=null){
+   const output=block[key];if(!object(output))fail('比较块结果结构无效。');
+   if(output.checkedIds!==undefined&&ids(output.checkedIds,'比较结果代表').some(id=>!refs.has(id)))fail('比较结果引用不属于本块。');
+   for(const pair of objects(output.similarPairs,'比较结果配对')){if(!refs.has(pair.leftId)||!refs.has(pair.rightId))fail('比较配对引用不属于本块。');strings(pair,['reason'],'比较结果配对');}
+  }
+ }
+}
 /** Read contract: shape, identity, references and stored hashes only. No current
  * rating/classification/timing algorithms or verdict derivation belongs here. */
 export function validateStoredWorkspace(state,catalog){
@@ -90,7 +119,7 @@ export function validateStoredWorkspace(state,catalog){
   if(task.reinspectionOf!==undefined&&!tasks.has(task.reinspectionOf)&&!state.taskDeletionAudit?.some(a=>a.task?.id===task.reinspectionOf))fail('重检来源任务不存在。');
   for(const key of ['aiRunHistory'])if(task[key]!==undefined)records(task[key],'运行历史');
   if(task.lifecycle!==undefined)lifecycle(task.lifecycle);
-  if(task.aiQueue!==undefined){if(!object(task.aiQueue))fail('任务队列结构无效。');for(const row of objects(task.aiQueue.rows,'任务队列行')){if(sessions.get(row.sessionId)?.taskId!==task.id)fail('任务队列会话关联不存在。');if(row.capabilityRecovery!==undefined)objects(row.capabilityRecovery,'能力恢复历史');}}
+  if(task.aiQueue!==undefined)queueShape(task.aiQueue,task);
  }
  for(const session of sessions.values()){
   const task=tasks.get(session.taskId);if(!task||!task.sessionIds.includes(session.id))fail('会话关联任务不存在。');
