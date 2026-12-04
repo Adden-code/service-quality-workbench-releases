@@ -1,4 +1,5 @@
-import {migrateLegacyConfirmations} from './legacy-confirmation-migration.mjs';
+import {validateStoredDocument,validateStoredWorkspace,workspaceSourceReferences} from './workspace-integrity.mjs';
+import {historicalReadOnlyMetadata,historicalReadOnlyError,validateWorkspaceMutation,workspaceMutationScope} from './workspace-mutation-validation.mjs';
 import {nativeExecutionContext} from './native-language-execution.mjs';
 import {nativeDisplayProjection} from './native-delivery.mjs';
 import {assertNativeReportCoverage} from './native-report-language.mjs';
@@ -86,6 +87,9 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
   const validatedRawSources=new Set();
   async function release(){if(closed)return;closed=true;await lock.close();await fsOps.unlink(lockPath).catch(error=>{if(error.code!=='ENOENT')throw error;});}
   let document={schemaVersion:1,revision:0,state:null,catalog:null,mutations:[]};
+  // Only trusted loaded records gain historical readonly status. A request cannot
+  // mark its own invalid result as historical to evade current business rules.
+  let historicalReadOnly=historicalReadOnlyMetadata(null);
   let workspaceExists=false,split=storageMode==='sharded';const changes=[];const writeRecords=createRecordWriter(directory,{fsOps,atomicWrite});
   try{
     await lock.writeFile(JSON.stringify({pid:process.pid,nonce}));await lock.sync();
@@ -93,19 +97,19 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const stat=await fsOps.stat(file);workspaceExists=true;if(stat.size>MAX_WORKSPACE_BYTES)throw new Error('文件超出大小限制');
       const originalBytes=await fsOps.readFile(file),disk=JSON.parse(originalBytes.toString('utf8'));if(isRecordIndex(disk))split=true;const loaded=isRecordIndex(disk)?await readRecordDocument(directory,disk,{fsOps}):disk;
       if(!object(loaded)||loaded.schemaVersion!==1||!Number.isSafeInteger(loaded.revision)||loaded.revision<1||!Array.isArray(loaded.mutations)||new Set(loaded.mutations.map(item=>item.id)).size!==loaded.mutations.length||loaded.mutations.some(item=>!object(item)||typeof item.id!=='string'||!HASH.test(item.digest)))throw new Error('保存结构不匹配');
-      // Always normalize recognized historical representations before current invariants.
-      // This runs even when all other migration versions are already current.
-      const confirmations=migrateLegacyConfirmations({state:loaded.state,catalog:loaded.catalog});
-      validateWorkspace(confirmations.state,confirmations.catalog);
+      validateStoredDocument(loaded);
+      historicalReadOnly=historicalReadOnlyMetadata(loaded.state);
       await verifyLanguageFiles(loaded.state,name=>fsOps.readFile(path.join(directory,name),'utf8'));
+      await checkStoredSources(loaded.state,loaded.catalog);
+      // This compares archived cells and raw hashes, not business judgments.
       await checkRawSources(loaded.state);
-      const business=migrateBusinessWorkspace(confirmations);
+      const business=loaded.state.businessMigrationVersion===1?{state:loaded.state,catalog:loaded.catalog,changed:false}:migrateBusinessWorkspace({state:loaded.state,catalog:loaded.catalog});
       const scenes=migrateCatalogScenes({state:business.state,catalog:business.catalog});
       const kinds=migrateRuleKinds(scenes);
       const lifecycle=migrateTaskLifecycleStatus(kinds);
-      const migrated={...lifecycle,changed:confirmations.changed||business.changed||scenes.changed||kinds.changed||lifecycle.changed};
+      const migrated={...lifecycle,changed:business.changed||scenes.changed||kinds.changed||lifecycle.changed};
       if(migrated.changed){
-        validateWorkspace(migrated.state,migrated.catalog);
+        validateStoredWorkspace(migrated.state,migrated.catalog);
         // A new exclusive file preserves the exact pre-migration bytes, including whitespace.
         const backupDirectory=path.join(directory,'backups');await fsOps.mkdir(backupDirectory,{recursive:true});
         const backupFile=path.join(backupDirectory,`workspace-before-business-v1-${new Date().toISOString().replaceAll(':','-')}-${randomBytes(12).toString('hex')}.json`);let backup;
@@ -142,7 +146,15 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     try{handle=await fsOps.open(temporary,'wx',0o600);await handle.writeFile(bytes);await handle.sync();await handle.close();handle=null;await fsOps.rename(temporary,target);let parent;try{parent=await fsOps.open(path.dirname(target),'r');await parent.sync();}catch(error){if(!['EPERM','EISDIR','EINVAL','ENOTSUP','EBADF','EACCES'].includes(error.code))throw error;}finally{await parent?.close();}}
     catch(error){if(handle)await handle.close().catch(()=>{});await fsOps.unlink(temporary).catch(()=>{});throw error;}
   }
-  const read=async()=>({initialized:document.revision>0,revision:document.revision,state:clone(document.state),catalog:clone(document.catalog)});
+  const read=async()=>({initialized:document.revision>0,revision:document.revision,state:clone(document.state),catalog:clone(document.catalog),historicalReadOnly:clone(historicalReadOnly)});
+  function validateMutation(state,catalog,previous=document.state,options={}){return validateWorkspaceMutation(state,catalog,previous,options,historicalReadOnly);}
+  function assertHistoricalWritable({taskId,sessionId}={}){if(historicalReadOnly.taskIds.includes(taskId)||historicalReadOnly.sessionIds.includes(sessionId))throw historicalReadOnlyError();}
+  async function checkStoredSources(state,catalog){
+    for(const expected of workspaceSourceReferences(state,catalog)){
+      let saved;try{saved=(await sourceRecord(expected.sha256)).metadata;}catch(error){throw new WorkspaceError(`任务、规则或场景关联的原文件缺失或已损坏：${error.message}`);}
+      if(saved.name!==expected.name||saved.size!==expected.size)throw new WorkspaceError('原文件引用与已保存来源名称或大小不一致。');
+    }
+  }
   async function writeLanguageArtifact(hash,value){
     const target=path.join(directory,'language-materials',hash+'.json'),bytes=languageCanonical(value);
     await fsOps.mkdir(path.dirname(target),{recursive:true});
@@ -220,7 +232,9 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     nativeExecutionContext(task,frozen);nativeMaterialCache.set(hash,frozen);return clone(frozen);
   }
   async function checkSources(state,catalog){
-    for(const task of state.tasks||[])if(task.executionSnapshot?.languageExecution){
+    await checkStoredSources(state,catalog);
+    const scope=workspaceMutationScope(state,document.state,historicalReadOnly);
+    for(const task of state.tasks||[])if(scope.taskIds.has(task.id)&&task.executionSnapshot?.languageExecution){
       if(nativeLanguageStage<2)languageError('NATIVE_LANGUAGE_STAGE_PENDING','Use a stage 2 or later interpreter for native task data.');
       await readNativeMaterial(task);
     }
@@ -230,7 +244,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       let source;try{source=(await sourceRecord(task.source.sha256)).metadata;}catch{throw new WorkspaceError('任务关联的原文件尚未保存或已损坏。');}
       if(task.source.size!==undefined&&task.source.size!==source.size)throw new WorkspaceError('任务原文件大小与已保存文件不一致。');
       if(task.source.name!==source.name)throw new WorkspaceError('任务原文件名称与已保存元数据不一致。');
-      if(task.cleaningReportSnapshot){
+      if(scope.taskIds.has(task.id)&&task.cleaningReportSnapshot){
         const cacheKey=task.source.sha256+':'+digest(Buffer.from(canonical(task.cleaningReportSnapshot)));
         if(!validatedCleaningSources.has(cacheKey)){
           try{await validateCleaningSource(task.cleaningReportSnapshot,(await sourceRecord(task.source.sha256)).bytes,source);}catch(error){throw new WorkspaceError(error.message);}
@@ -243,7 +257,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       try{saved=(await sourceRecord(expected.sha256)).metadata;}catch{throw new WorkspaceError('规则关联的原文件尚未保存或已损坏。');}
       if(saved.size!==expected.size||saved.name!==expected.name)throw new WorkspaceError('规则来源与已保存原文件不一致。');
     }
-    await checkRawSources(state);
+    await checkRawSources({...state,tasks:state.tasks.filter(t=>scope.taskIds.has(t.id))});
   }
   async function checkRawSources(state){
     for(const task of state.tasks.filter(task=>task.inputMode===RAW_INPUT_MODE)){
@@ -276,12 +290,12 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     document=next;changes.push({baseRevision,revision:next.revision,patch});while(changes.length>32)changes.shift();return snapshot?read():{revision:next.revision};
   }
   async function changesSince(revision){
-    if(revision===document.revision)return{initialized:document.revision>0,revision,unchanged:true};
+    if(revision===document.revision)return{initialized:document.revision>0,revision,unchanged:true,historicalReadOnly:clone(historicalReadOnly)};
     const first=changes.findIndex(c=>c.baseRevision===revision);if(first<0)return read();
     const selected=changes.slice(first),patch={tasks:[],sessions:[],removedTasks:[],removedSessions:[],state:{}},tasks=new Map(),sessions=new Map(),removedTasks=new Set(),removedSessions=new Set();
     for(const change of selected){const p=change.patch;for(const [key,map,removed]of [['tasks',tasks,removedTasks],['sessions',sessions,removedSessions]]){for(const id of p[key==='tasks'?'removedTasks':'removedSessions']){map.delete(id);removed.add(id);}for(const item of p[key]){removed.delete(item.id);map.set(item.id,item);}}Object.assign(patch.state,p.state);if(p.catalog)patch.catalog=p.catalog;for(const key of ['tasksOrder','sessionsOrder'])if(p[key])patch[key]=p[key];}
     patch.tasks=[...tasks.values()];patch.sessions=[...sessions.values()];patch.removedTasks=[...removedTasks];patch.removedSessions=[...removedSessions];
-    return clone({initialized:true,baseRevision:revision,revision:document.revision,patch});
+    return clone({initialized:true,baseRevision:revision,revision:document.revision,patch,historicalReadOnly});
   }
   return {
     preflightNativePilotMaterials(bundle){return serial(async()=>{
@@ -314,7 +328,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const state=clone(document.state),registry=state.languageMaterials||{schemaVersion:1,releases:[],freezes:[]};
       for(const m of bundle.materials)if(!registry.releases.some(r=>r.contentHash===m.contentHash))registry.releases.push({id:m.id,version:m.version,scene:m.scene,contentHash:m.contentHash});
       state.languageMaterials=registry;state.languageAudit=[...(state.languageAudit||[]),{id:input.operationId,action:'activate-pilot-materials',actor:input.actor.trim(),at:new Date().toISOString(),reason:input.reason.trim(),before:{active:false},after:{...metadata,acknowledgeUnreviewed:true}}];
-      validateWorkspace(state,document.catalog,document.state,{trustedLanguage:true});
+      validateMutation(state,document.catalog,document.state,{trustedLanguage:true});
       for(const m of bundle.materials)await writeLanguageArtifact(m.contentHash,m);
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:input.operationId,digest:fingerprint}]});
     });},
@@ -335,7 +349,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
         if(!previous)registry.releases.push({id:m.id,version:m.version,scene:m.scene,contentHash:m.contentHash});
       }
       state.languageMaterials=registry;state.languageAudit=[...(state.languageAudit||[]),{id,action:'install-pilot-materials',actor:bundle.authorization.actor,at:new Date().toISOString(),reason:bundle.authorization.reason,before:null,after:{id:bundle.id,version:bundle.version,bundleHash:fingerprint,materialStatus:'pilot-unreviewed',scenes:[...new Set(bundle.materials.map(m=>m.scene))],materialHashes:bundle.materials.map(m=>m.contentHash)}}];
-      validateWorkspace(state,document.catalog,document.state,{trustedLanguage:true});
+      validateMutation(state,document.catalog,document.state,{trustedLanguage:true});
       for(const m of bundle.materials)if(registry.releases.some(r=>r.contentHash===m.contentHash))await writeLanguageArtifact(m.contentHash,m);
       return persist({...document,state,revision:document.revision+1});
     });},
@@ -346,7 +360,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       let backupPath=null;
       if(document.revision>0){const backup=await encodeWorkspaceArchive(directory,{appVersion:productVersion});backupPath=`backups/workspace-before-native-language-${Date.now()}-${randomBytes(6).toString('hex')}.sqwb`;await fsOps.mkdir(path.join(directory,'backups'),{recursive:true});await atomicWrite(path.join(directory,backupPath),backup.bytes);}
       state.languageAudit[0].backupPath=backupPath;
-      const catalog=document.catalog||createBusinessCatalog();validateWorkspace(state,catalog,document.state,{trustedLanguage:true});
+      const catalog=document.catalog||createBusinessCatalog();validateMutation(state,catalog,document.state,{trustedLanguage:true});
       return persist({...document,state,catalog,revision:document.revision+1});
     });},
     selectLanguage(input){return serial(async()=>{
@@ -354,7 +368,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const fingerprint=digest(canonical(input)),replay=document.mutations.find(m=>m.id===input.operationId);
       if(replay){if(replay.digest!==fingerprint)languageError('LANGUAGE_OPERATION_CONFLICT','The operation identifier belongs to a different selection.');return read();}
       if(input.baseRevision!==document.revision)languageError('LANGUAGE_REVISION_CONFLICT','Another page changed this workspace. Reload to use the saved language.');
-      const state=selectWorkspaceLanguage(document.state,input);validateWorkspace(state,document.catalog,document.state,{trustedLanguage:true});
+      const state=selectWorkspaceLanguage(document.state,input);validateMutation(state,document.catalog,document.state,{trustedLanguage:true});
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:input.operationId,digest:fingerprint}]});
     });},
     publishLanguageMaterial(input){return serial(async()=>{
@@ -369,7 +383,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const oldRef=registry.releases.filter(r=>r.scene===m.scene&&r.id===m.id).at(-1),before=oldRef?JSON.parse(await fsOps.readFile(path.join(directory,'language-materials',oldRef.contentHash+'.json'),'utf8')):null;
       registry.releases.push({id:m.id,version:m.version,scene:m.scene,contentHash:m.contentHash});state.languageMaterials=registry;
       state.languageAudit.push({id:input.operationId,action:'publish-material',actor:m.review.reviewer,at:new Date().toISOString(),reason:m.review.reason,before,after:m,diff:languageDiff(before,m)});
-      validateWorkspace(state,document.catalog,document.state,{trustedLanguage:true});
+      validateMutation(state,document.catalog,document.state,{trustedLanguage:true});
       await fsOps.mkdir(path.join(directory,'language-materials'),{recursive:true});await writeLanguageArtifact(m.contentHash,m);
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:input.operationId,digest:fingerprint}]});
     });},
@@ -383,58 +397,59 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       const frozen=freezeNativeLanguage(workspaceLanguage(document.state),{materials,promptId:input.promptId,glossaryId:input.glossaryId,...(nativeLanguageStage>=2?{languageValidatorVersion:NATIVE_LANGUAGE_VALIDATOR}:{})}),hash=languageHash(frozen),state=clone(document.state);
       if(!registry.freezes.some(r=>r.hash===hash))registry.freezes.push({hash,languageExecution:frozen.languageExecution});state.languageMaterials=registry;
       state.languageAudit.push({id:input.operationId,action:'freeze-material',actor:input.actor,at:new Date().toISOString(),reason:input.reason,before:null,after:{hash,languageExecution:frozen.languageExecution}});
-      validateWorkspace(state,document.catalog,document.state,{trustedLanguage:true});await writeLanguageArtifact(hash,frozen);
+      validateMutation(state,document.catalog,document.state,{trustedLanguage:true});await writeLanguageArtifact(hash,frozen);
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:input.operationId,digest:fingerprint}]});
     });},
     lockIdentity:()=>({path:lockPath,pid:process.pid,nonce}),
-    read,changesSince,readNativeMaterial,nativeReadiness,
+    read,changesSince,readNativeMaterial,nativeReadiness,assertHistoricalWritable,historicalReadOnlyMetadata:()=>clone(historicalReadOnly),
     // Internal immutable view: callers must never mutate or expose it to plugins.
-    transportSnapshot:()=>({initialized:document.revision>0,revision:document.revision,state:document.state,catalog:document.catalog}),
+    transportSnapshot:()=>({initialized:document.revision>0,revision:document.revision,state:document.state,catalog:document.catalog,historicalReadOnly:clone(historicalReadOnly)}),
     reviewCommand(input,{snapshot=true}={}){const request=clone(input);return serial(async()=>{
       if(!object(request)||typeof request.mutationId!=='string'||!request.mutationId||request.mutationId.length>128)throw new WorkspaceError('审核操作标识无效。');
       const fingerprint=digest(canonical(request)),replay=document.mutations.find(x=>x.id===request.mutationId);
       if(replay){if(replay.digest!==fingerprint)throw new WorkspaceError('相同操作标识对应不同请求。',409);return snapshot?read():{revision:document.revision};}
       const session=document.state?.sessions.find(s=>s.id===request.sessionId);
+      assertHistoricalWritable({sessionId:request.sessionId,taskId:session?.taskId});
       if(!session||typeof request.expected!=='string'||JSON.stringify(session.review)!==request.expected)throw new WorkspaceError('当前会话已被更新，编辑内容保留；请重新加载核对。',409);
       if(request.expectedAI!==undefined&&JSON.stringify({aiResults:session.aiResults,aiExecution:session.aiExecution,aiDecision:session.aiDecision,sceneCapabilities:session.sceneCapabilities})!==request.expectedAI)throw new WorkspaceError('当前AI结论已更新，请重新核对。',409);
       let state;try{state=applyReviewCommand(document.state,request);}catch(error){throw new WorkspaceError(error.message,400);}
-      validateWorkspace(state,document.catalog,document.state,{trustedReview:true});
-      if(state.ruleCalibrations?.records?.some(r=>r.enabled&&!r.invalidatedAt)){const monitored=monitorCalibrations(state);validateWorkspace(monitored,document.catalog,state,{trustedCalibration:true});state=monitored;}
+      validateMutation(state,document.catalog,document.state,{trustedReview:true});
+      if(state.ruleCalibrations?.records?.some(r=>r.enabled&&!r.invalidatedAt)){const monitored=monitorCalibrations(state);validateMutation(monitored,document.catalog,state,{trustedCalibration:true});state=monitored;}
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:request.mutationId,digest:fingerprint}]},{snapshot});
     });},
     migrateScenes(input){return serial(async()=>{
       if(!document.state)throw new WorkspaceError('请先初始化工作区。',409);
       const next=migrateSceneConfigurations(document,input);if(canonical(next)===canonical(document))return read();
-      validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
+      validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
       return persist({...next,revision:document.revision+1});
     });},
-    installBuiltinScenes(input){return serial(async()=>{const next=installBuiltinSceneUpgrade(document,input);validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await ensureSceneSeedSources(input.sceneSeed);await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
-    upgradeBuiltinAutomatically(input){return serial(async()=>{const plan=prepareAutomaticBuiltinUpgrade(document,input);if(!plan)return read();const next=plan.next;validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await ensureSceneSeedSources(input.sceneSeed);await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
-    installEcommercePolicy(input){return serial(async()=>{const next=installEcommercePolicyUpgrade(document,input);validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
+    installBuiltinScenes(input){return serial(async()=>{const next=installBuiltinSceneUpgrade(document,input);validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await ensureSceneSeedSources(input.sceneSeed);await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
+    upgradeBuiltinAutomatically(input){return serial(async()=>{const plan=prepareAutomaticBuiltinUpgrade(document,input);if(!plan)return read();const next=plan.next;validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await ensureSceneSeedSources(input.sceneSeed);await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
+    installEcommercePolicy(input){return serial(async()=>{const next=installEcommercePolicyUpgrade(document,input);validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);return persist({...next,revision:document.revision+1});});},
     configureScene(input){return serial(async()=>{
       assertNativeStageReady(document.state);
       const next=sceneConfigurationMutation(document,input);if(canonical(next)===canonical(document))return read();
-      validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
+      validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
       return persist({...next,revision:document.revision+1});
     });},
     applyScenePreparation(input,preparation){return serial(async()=>{
       const next=sceneConfigurationMutation(document,{...input,action:'apply-preparation'},{preparation});
-      validateWorkspace(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
+      validateMutation(next.state,next.catalog,document.state,{trustedScene:true});await checkSources(next.state,next.catalog);
       return persist({...next,revision:document.revision+1});
     });},
     calibrationPreview(input){return serial(async()=>calibrationPreview(document.state,input));},
     calibrationSummary(){return serial(async()=>({records:(document.state?.ruleCalibrations?.records||[]).map(record=>({...record,monitoring:calibrationMonitoring(document.state,record.id)})),events:document.state?.ruleCalibrations?.events||[]}));},
     calibrate(input){return serial(async()=>{
       let state;try{state=input.action==='calibrate'?recordCalibration(document.state,input):changeCalibration(document.state,input);}catch(error){throw new WorkspaceError(error.message,409);}
-      validateWorkspace(state,document.catalog,document.state,{trustedCalibration:true});await checkSources(state,document.catalog);
+      validateMutation(state,document.catalog,document.state,{trustedCalibration:true});await checkSources(state,document.catalog);
       return persist({...document,revision:document.revision+1,state});
     });},
-    validateIntegrity(){return serial(async()=>{if(document.revision===0)throw new WorkspaceError('工作区尚未初始化。',409);validateWorkspace(document.state,document.catalog);await checkSources(document.state,document.catalog);return read();});},
+    validateIntegrity(){return serial(async()=>{if(document.revision===0)throw new WorkspaceError('工作区尚未初始化。',409);validateStoredDocument(document);await checkStoredSources(document.state,document.catalog);await checkRawSources(document.state);await verifyLanguageFiles(document.state,name=>fsOps.readFile(path.join(directory,name),'utf8'));return read();});},
     deleteRule(input){return serial(async()=>{
       if(!object(input))throw new WorkspaceError('规则删除请求无效。');
       let catalog;try{catalog=deleteRetiredRule(document.catalog,document.state,input);}catch(error){throw new WorkspaceError(error.message,409);}
       if(equalCatalog(catalog,document.catalog))return read();
-      validateWorkspace(document.state,catalog,document.state);await checkSources(document.state,catalog);
+      validateMutation(document.state,catalog,document.state);await checkSources(document.state,catalog);
       return persist({...document,revision:document.revision+1,catalog});
     });},
     updateTaskLifecycle(taskIds,action,options={}){
@@ -442,7 +457,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
         if(!Array.isArray(taskIds)||!taskIds.length||taskIds.length>1000||new Set(taskIds).size!==taskIds.length)throw new WorkspaceError('任务范围无效。');
         let next=clone(document.state);
         try{for(const id of taskIds)next=applyTaskLifecycle(next,id,action,options);}catch(error){throw new WorkspaceError(error.message,409);}
-        validateWorkspace(next,document.catalog,document.state,{trustedLifecycle:true});
+        validateMutation(next,document.catalog,document.state,{trustedLifecycle:true});
         if(canonical(next)===canonical(document.state))return read();
         return persist({...document,revision:document.revision+1,state:next});
       });
@@ -453,7 +468,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
         if(typeof updater!=='function')throw new WorkspaceError('AI更新须使用服务端回调。');
         const next=clone(await updater({state:clone(document.state),catalog:clone(document.catalog)}));
         if(!object(next)||!object(next.state)||!equalCatalog(next.catalog,document.catalog))throw new WorkspaceError('AI更新不可修改资料目录。');
-        validateWorkspace(next.state,next.catalog,document.state,{trustedAI:true});
+        validateMutation(next.state,next.catalog,document.state,{trustedAI:true});
         await checkSources(next.state,next.catalog);
         return persist({...document,revision:document.revision+1,state:next.state,catalog:next.catalog});
       });
@@ -491,12 +506,12 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
             request.state.languageAudit.push({id:`freeze-task-${request.mutationId}-${i}`,action:'freeze-material',actor:'local-operator',at:new Date().toISOString(),reason:prepared.frozen.paired.some(m=>m.review.status==='pilot-unreviewed')?'Freeze exact authorized pilot materials; bilingual business review remains pending.':'Freeze exact previously reviewed material for the new task.',before:null,after:{taskId:task.id,hash:prepared.hash,languageExecution:prepared.frozen.languageExecution}});
           }
         }
-        validateWorkspace(request.state,request.catalog,document.state,{authenticateNewSnapshots:true,allowNativeTaskCreation:nativeLanguageStage>=2,trustedLanguage:nativeLanguageStage>=4});
+        validateMutation(request.state,request.catalog,document.state,{authenticateNewSnapshots:true,allowNativeTaskCreation:nativeLanguageStage>=2,trustedLanguage:nativeLanguageStage>=4});
         try{validateRuleSetCatalogTransition(document.catalog,request.catalog);}catch(error){throw new WorkspaceError(error.message);}
         for(const prepared of newFreezes)await writeLanguageArtifact(prepared.hash,prepared.frozen);
         await checkSources(request.state,request.catalog);
         const monitored=monitorCalibrations(request.state);
-        validateWorkspace(monitored,request.catalog,request.state,{trustedCalibration:true});
+        validateMutation(monitored,request.catalog,request.state,{trustedCalibration:true});
         const next={schemaVersion:1,revision:document.revision+1,state:monitored,catalog:request.catalog,mutations:[...document.mutations,{id:request.mutationId,digest:fingerprint}]};
         return persist(next,{snapshot});
       });

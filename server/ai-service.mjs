@@ -2,6 +2,7 @@ import {nativeExecutionContext,nativeProgramResults,nativeValidationFeedback} fr
 import {nativeEcommerceProgramResults,nativeEcommerceBatchFacts} from './native-ecommerce-execution.mjs';
 import {nativeLanguageIssue} from '../public/native-language-validation.mjs';
 import {assertTaskWritable,isInactiveTask,taskHasPendingAI} from '../public/task-lifecycle.mjs';
+import {historicalReadOnlyTask,historicalReadOnlySession} from '../public/historical-readonly.mjs';
 import {isBusinessEcommerceBasis} from '../public/ecommerce-business-profile.mjs';
 import {hasTargetCalibrationPolicy,hasTargetLimitedPolicy} from '../public/ecommerce-semantic-policy.mjs';
 import {activeDesktopJobCount} from './desktop-activity.mjs';
@@ -105,20 +106,22 @@ export async function createAiService(options={}){
  if(!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>3)throw new TypeError('Invalid maximum attempts.');
  if(!Number.isSafeInteger(comparisonMaxAttempts)||comparisonMaxAttempts<1||comparisonMaxAttempts>3)throw new TypeError('Invalid comparison maximum attempts.');
  let closing=false,startQueue=Promise.resolve(),writeError='',cachedState=null,pendingOperations=0;const active=new Map(),cancellations=new Map(),voidOperations=new Map();
+ const historical=store.historicalReadOnlyMetadata?.(),frozenTask=task=>historicalReadOnlyTask(historical,task),frozenSession=session=>historicalReadOnlySession(historical,session);
  const serialized=operation=>{pendingOperations++;const next=startQueue.then(operation).finally(()=>{pendingOperations--;});startQueue=next.catch(()=>{});return next;};
  const nativeContexts=new Map();
- const read=async()=>{const doc=await store.read();cachedState=doc.state;for(const task of doc.state?.tasks||[])if(task.executionSnapshot?.languageExecution&&!nativeContexts.has(task.id))nativeContexts.set(task.id,nativeExecutionContext(task,await store.readNativeMaterial(task)));return doc;};
+ const read=async()=>{const doc=await store.read();cachedState=doc.state;for(const task of doc.state?.tasks||[])if(!frozenTask(task)&&task.executionSnapshot?.languageExecution&&!nativeContexts.has(task.id))nativeContexts.set(task.id,nativeExecutionContext(task,await store.readNativeMaterial(task)));return doc;};
  const publishEcommerceCheckpoints=(state,task)=>publishEcommerceCheckpointsBase(state,task,nativeContexts.get(task.id));
- const eligibleEntry=e=>!isInactiveTask(cachedState?.tasks.find(t=>t.id===e.taskId));
+ const eligibleEntry=e=>!frozenTask(e.taskId)&&!isInactiveTask(cachedState?.tasks.find(t=>t.id===e.taskId));
  const pendingTaskEntries=q=>allPendingTaskEntries(q).filter(eligibleEntry);
  const isTaskPause=entry=>entry.status==='paused'&&(['user_task','capability_failure_rate'].includes(entry.blockedReason)||entry.blockedReason==='capability_unavailable'&&!['authentication','permission'].includes(cachedState?.tasks.find(task=>task.id===entry.taskId)?.aiQueue?.stopReason));
  const dispatchableEntries=q=>pendingTaskEntries(q).filter(entry=>entry.status==='queued'&&!cancellations.has(entry.taskId)&&!voidOperations.has(entry.taskId));
  const taskQueueRuntime=q=>allTaskQueueRuntime(q?{...q,entries:q.entries.filter(eligibleEntry)}:q);
- const writable=(state,task)=>{try{assertTaskWritable(state,task);}catch(error){throw new WorkspaceError(error.message,409);}};
- async function updateState(change){const saved=await store.updateAI(({state,catalog})=>{change(state);syncTaskEntries(state);return{state,catalog};});cachedState=saved.state;return saved;}
+ const writable=(state,task)=>{store.assertHistoricalWritable?.({taskId:task?.id});try{assertTaskWritable(state,task);}catch(error){throw new WorkspaceError(error.message,409);}};
+ async function updateState(change){const saved=await store.updateAI(({state,catalog})=>{change(state);syncTaskEntries({...state,aiTaskQueue:state.aiTaskQueue?{...state.aiTaskQueue,entries:state.aiTaskQueue.entries.filter(eligibleEntry)}:undefined});return{state,catalog};});cachedState=saved.state;return saved;}
  async function update(taskId,change){return updateState(state=>{const task=state.tasks.find(t=>t.id===taskId);if(!task)throw new WorkspaceError('质检任务不存在。',404);change(state,task);});}
  async function recoverDependencies({taskId,index,config,signal,step,trigger='automatic-recovery',traceId}){
   const doc=await read(),task=doc.state.tasks.find(t=>t.id===taskId),row=task.aiQueue.rows[index],session=doc.state.sessions.find(s=>s.id===row.sessionId),prior=row.capabilityRecovery?.at(-1)?.candidateCapabilities||row.sceneCapabilities||session.sceneCapabilities;
+  store.assertHistoricalWritable?.({taskId,sessionId:session.id});
   const run=dependencyRecoveryRun(session,task)||task.aiRun;
   if(modelConfigFingerprint(config)!==modelConfigFingerprint(run.modelConfig??modelConfigSnapshot({model:run.modelId})))throw new WorkspaceError('当前模型设置与本行原运行冻结配置不同，不能重算旧行依赖。',409);
   const beforeResults=copy(session.aiResults),beforeReview=copy(session.review),source=isBusinessEcommerceBasis(task.basisSnapshot)?copy(session):workflowInput(session);delete source.source;
@@ -177,13 +180,13 @@ export async function createAiService(options={}){
   return repaired;
  }
  const doc=await read();
- if(doc.initialized&&doc.state.tasks.some(t=>!isInactiveTask(t)&&t.aiQueue?.comparison&&doc.state.sessions.some(s=>s.taskId===t.id&&s.aiExecution?.errorCode==='dependency_incomplete')))await updateState(state=>{for(const t of state.tasks){if(isInactiveTask(t)||!t.aiQueue?.comparison)continue;publishEcommerceCheckpoints(state,t);if(['failed','partial'].includes(t.aiStatus)&&state.sessions.some(s=>s.taskId===t.id&&s.aiExecution?.status==='completed')){t.aiStatus='partial';t.aiQueue.status='partial';t.aiRun.status='partial';}applyAIDecisions(state,t);refresh(t,state);}});
- if(doc.initialized&&(pendingTaskEntries(doc.state.aiTaskQueue).length||doc.state.tasks.some(t=>t.mode==='manual'&&!isInactiveTask(t)&&t.aiStatus==='running')))await updateState(state=>{
+  if(doc.initialized&&doc.state.tasks.some(t=>!frozenTask(t)&&!isInactiveTask(t)&&t.aiQueue?.comparison&&doc.state.sessions.some(s=>s.taskId===t.id&&!frozenSession(s)&&s.aiExecution?.errorCode==='dependency_incomplete')))await updateState(state=>{for(const t of state.tasks){if(frozenTask(t)||isInactiveTask(t)||!t.aiQueue?.comparison)continue;publishEcommerceCheckpoints(state,t);if(['failed','partial'].includes(t.aiStatus)&&state.sessions.some(s=>s.taskId===t.id&&s.aiExecution?.status==='completed')){t.aiStatus='partial';t.aiQueue.status='partial';t.aiRun.status='partial';}applyAIDecisions(state,t);refresh(t,state);}});
+  if(doc.initialized&&(pendingTaskEntries(doc.state.aiTaskQueue).length||doc.state.tasks.some(t=>t.mode==='manual'&&!frozenTask(t)&&!isInactiveTask(t)&&t.aiStatus==='running')))await updateState(state=>{
   const scheduler=state.aiTaskQueue??=createTaskQueue();scheduler.status='paused';scheduler.pauseReason='interrupted';
-  for(const task of state.tasks.filter(t=>t.mode==='manual'&&!isInactiveTask(t)&&t.aiStatus==='running')){
+   for(const task of state.tasks.filter(t=>t.mode==='manual'&&!frozenTask(t)&&!isInactiveTask(t)&&t.aiStatus==='running')){
    if(task.aiQueue){task.aiQueue.status='paused';task.aiQueue.stopReason='interrupted';for(const r of task.aiQueue.rows)if(r.status==='running')r.status='pending';for(const b of task.aiQueue.comparison?.blocks||[])if(b.status==='running')b.status='pending';task.aiStatus='paused';task.aiRun.status='paused';task.aiRun.completedAt=null;refresh(task,state);if(!taskQueueEntry(scheduler,task.id,task.aiRun.id))appendTaskEntry(scheduler,task,task.aiRun.startedAt);}
    else{const cases=state.sessions.filter(s=>s.taskId===task.id);task.aiStatus=cases.some(s=>s.aiExecution?.status==='completed')?'partial':'failed';task.aiRun={...task.aiRun,status:task.aiStatus,completedAt:now()};}
-   for(const s of state.sessions.filter(s=>s.taskId===task.id&&s.aiExecution?.status==='running'))s.aiExecution={...s.aiExecution,status:'failed',completedAt:now(),...safeFailure(null,true)};
+    for(const s of state.sessions.filter(s=>s.taskId===task.id&&!frozenSession(s)&&s.aiExecution?.status==='running'))s.aiExecution={...s.aiExecution,status:'failed',completedAt:now(),...safeFailure(null,true)};
   }
   for(const entry of pendingTaskEntries(scheduler))if(!isTaskPause(entry))entry.blockedReason='interrupted';
  });
@@ -244,6 +247,7 @@ export async function createAiService(options={}){
    if(q.resumeCount&&task.executionSnapshot?.configuration.executionMode==='configured'){
     for(const [index,previousRow] of q.rows.entries()){
      if(!canDispatch())break;
+     if(frozenSession(previousRow.sessionId))continue;
      const prior=previousRow.capabilityRecovery?.at(-1)?.candidateCapabilities||previousRow.sceneCapabilities;
      if(!prior||!Object.values(prior.outputs||{}).some(v=>v.status==='failed'))continue;
      try{
@@ -331,6 +335,7 @@ export async function createAiService(options={}){
   }
   const api={
    retryNativeLanguage(taskId,sessionId){return serialized(async()=>{
+    store.assertHistoricalWritable?.({taskId,sessionId});
     ensureOpen();if(active.size)throw new WorkspaceError('Wait for active AI requests before retrying this native-language row.',409);
     const doc=await read(),task=doc.state.tasks.find(t=>t.id===taskId),session=doc.state.sessions.find(s=>s.id===sessionId&&s.taskId===taskId);
     if(!task?.executionSnapshot?.languageExecution||!session||human(session)||!(session.aiResults?.some(nativeLanguageIssue)||Object.values(session.sceneCapabilities?.outputs||{}).some(nativeLanguageIssue)))throw new WorkspaceError('Select an unreviewed native row with an unresolved output-language finding.',409);
@@ -371,6 +376,7 @@ export async function createAiService(options={}){
     }catch(error){if(traceStore)await traceStore.finish(traceId,{status:'failed',error}).catch(()=>{});throw error;}
    });},
    retryDependencies(taskId,sessionId){return serialized(async()=>{
+    store.assertHistoricalWritable?.({taskId,sessionId});
     ensureOpen();if(active.size)throw new WorkspaceError('请等待当前AI请求结束后单行重试依赖项。',409);
     const doc=await read(),task=doc.state.tasks.find(t=>t.id===taskId),session=doc.state.sessions.find(s=>s.id===sessionId&&s.taskId===taskId),index=task?.aiQueue?.rows?.findIndex(r=>r.sessionId===sessionId);
     if(!task||!session||index<0||!dependencyStaleness(session,task).canRetry)throw new WorkspaceError('本行没有可定向重试的评价归类依赖项。',409);
@@ -465,7 +471,7 @@ export async function createAiService(options={}){
     })();
     voidOperations.set(taskId,{promise:operation,key});operation.finally(()=>voidOperations.delete(taskId)).catch(()=>{});return operation;
    },
-   activityCount(){return Math.max(cancellations.size,voidOperations.size,activeDesktopJobCount({pendingOperations,activeIds:[...active.keys()],jobs:(cachedState?.aiTaskQueue?.entries||[]).map(e=>({id:e.taskId,status:e.status}))}));},
+   activityCount(){return Math.max(cancellations.size,voidOperations.size,activeDesktopJobCount({pendingOperations,activeIds:[...active.keys()],jobs:(cachedState?.aiTaskQueue?.entries||[]).filter(eligibleEntry).map(e=>({id:e.taskId,status:e.status}))}));},
    isBusy(){return pendingOperations>0||active.size>0||cancellations.size>0||voidOperations.size>0||cachedState?.aiTaskQueue?.status==='ready'&&dispatchableEntries(cachedState.aiTaskQueue).length>0;},
    async waitForIdle(){for(;;){await startQueue;await Promise.all([...active.values()].map(job=>job.promise));await startQueue;if(active.size)continue;const queue=cachedState?.aiTaskQueue;if(closing||writeError||queue?.status!=='ready'||!dispatchableEntries(queue).length)return;await serialized(dispatchNext);}},
    runtime(){const queue=taskQueueRuntime(cachedState?.aiTaskQueue);return{activeTasks:[...active.keys()],error:writeError,...queue,...(writeError?{queueStatus:'paused',queuePauseReason:'storage_error'}:{})};},

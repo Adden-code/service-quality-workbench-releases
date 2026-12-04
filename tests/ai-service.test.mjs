@@ -55,6 +55,18 @@ test('partial failure stays visible; retry skips successes and old run IDs remai
   await f.ai.start(f.taskId,'run-first');await f.ai.waitForIdle();assert.equal(f.calls,3);
 });
 
+test('01139 resume continues unfinished rows after restart while retaining a confirmed sibling',async t=>{
+ const result=()=>({results:[{ruleId:'R004',verdict:'符合',reason:'Synthetic check',evidence:[2],referenceIds:[]}],modelId:'glm-5.3-flash',promptVersion:'qa-ark-v1'});
+ const f=await setup(t,{inspect:async(_request,n)=>{if(n===2)throw Object.assign(Error('Synthetic row failure'),{code:'invalid_output'});return result();}});
+ await f.ai.start(f.taskId,'mixed-history-run');await f.ai.waitForIdle();const doc=await f.store.read(),row=doc.state.sessions.find(s=>s.taskId===f.taskId&&s.aiExecution?.status==='completed');
+ const confirmed=await f.store.reviewCommand({mutationId:'confirm-mixed-first',sessionId:row.id,action:'accept-confirm',expected:JSON.stringify(row.review),at:new Date().toISOString()}),original=structuredClone(confirmed.state.sessions.find(s=>s.id===row.id));
+ await f.ai.close();await f.store.close();const store=await createWorkspaceStore({dataDir:f.dir});let ai,calls=0;
+ try{
+  const {createAiService}=await import(url);ai=await createAiService({store,modelConfig:f.modelConfig,client:{inspect:async()=>{calls++;return result();}},maxAttempts:1});
+  assert.ok((await store.read()).historicalReadOnly.sessionIds.includes(row.id));await ai.resume(f.taskId);await ai.waitForIdle();const after=await store.read();assert.equal(ai.runtime().error,'');assert.equal(calls,1);assert.deepEqual(after.state.sessions.find(s=>s.id===row.id),original);assert.equal(after.state.tasks.find(t=>t.id===f.taskId).aiStatus,'completed');
+ }finally{await ai?.close();await store.close();}
+});
+
 test('human work is excluded and an active batch cannot be started again',async t=>{
   let release;const gate=new Promise(r=>release=r);
   const f=await setup(t,{inspect:async request=>{await gate;return {results:[{ruleId:'R004',verdict:'符合',reason:'虚构判断',evidence:[2],referenceIds:[]}],modelId:'glm-5.3-flash',promptVersion:'qa-ark-v1'};}});

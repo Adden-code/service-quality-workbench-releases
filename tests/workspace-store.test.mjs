@@ -31,7 +31,7 @@ async function manual(store,input=payload()){
 
 test('workspace begins empty and survives close/restart with one atomic document',async t=>{
   const {store,dataDir,createWorkspaceStore}=await fixture(t);
-  assert.deepEqual(await store.read(),{initialized:false,revision:0,state:null,catalog:null});
+  assert.deepEqual(await store.read(),{initialized:false,revision:0,state:null,catalog:null,historicalReadOnly:{schemaVersion:1,taskIds:[],sessionIds:[],reason:'historical-final-record'}});
   const first=payload();assert.equal((await store.save(first)).revision,1);await store.close();
   const reopened=await createWorkspaceStore({dataDir});t.after(()=>reopened.close());
   const saved=await reopened.read();assert.equal(saved.revision,1);assert.deepEqual(saved.state,first.state);assert.deepEqual(saved.catalog,first.catalog);

@@ -16,7 +16,7 @@ import {validateContextFields,validateFieldEvidence} from '../public/context-fie
 import {validateEcommerceRecord,validateEcommerceSource,ecommerceTimeValues,ecommerceSourceColumn,validateEcommerceSources} from '../public/ecommerce-schema.mjs';
 import {isEcommerceBasis,authenticateEcommerceRuleSetBasis} from '../public/ecommerce-catalog.mjs';
 import {validateDuplicateGroups} from './ecommerce-engine.mjs';
-import {MODEL_CONFIG_FIELDS,modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
+import {MODEL_SNAPSHOT_FIELDS,modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
 import {computeEcommerceTimeFacts,isStageATimeBasis,timePolicyReferences} from '../public/ecommerce-time-results.mjs';
 import {BUILTIN_SCENARIOS,isSceneKey,scenarioForTask,validateScenarioRegistry,validateScenarioMapping,freezeScenario,checkScenarioCapabilities} from '../public/scenarios.mjs';
 import {validateSceneRegistry,latestSceneConfiguration,freezeSceneExecution,sceneBasisForTask} from '../public/scene-configuration.mjs';
@@ -140,7 +140,7 @@ function validateRun(run){
   aiFields(run,['id','modelId','status','total','done','failed','startedAt','completedAt','modelConfig','modelConfigFingerprint','inspectionAt'],'AI运行记录');
   aiText(run.id,'AI运行标识');aiModelText(run.modelId,'AI模型标识');
   if(run.modelConfig!==undefined||run.modelConfigFingerprint!==undefined){
-    aiFields(run.modelConfig,MODEL_CONFIG_FIELDS,'AI冻结模型配置');
+  aiFields(run.modelConfig,MODEL_SNAPSHOT_FIELDS,'AI冻结模型配置');
     let snapshot;try{snapshot=modelConfigSnapshot(run.modelConfig);}catch{fail('AI冻结模型配置无效。');}
     if(!equal(run.modelConfig,snapshot)||run.modelId!==snapshot.model||run.modelConfigFingerprint!==modelConfigFingerprint(snapshot))fail('AI冻结模型配置与运行指纹不一致。');
   }
@@ -228,9 +228,16 @@ function validateRawReinspection(task,tasks,sessions){
  const visited=new Set([task.id]);let current=parent;
  while(current){if(visited.has(current.id))fail('原文重检父任务关系不能循环。');visited.add(current.id);current=current.reinspectionOf?tasks.get(current.reinspectionOf):null;}
 }
-export function validateWorkspace(state,catalog,previous=null,{authenticateNewSnapshots=false,trustedAI=false,trustedLifecycle=false,trustedCalibration=false,trustedScene=false,trustedReview=false,trustedLanguage=false,allowNativeTaskCreation=false}={}){
+export function validateWorkspace(state,catalog,previous=null,options={}){
+  return validateWorkspaceInScope(state,catalog,previous,options);
+}
+// The store's mutation layer computes this dependency scope from committed state.
+// Public request data is never used as a scope. Direct validation stays strict.
+export function validateWorkspaceInScope(state,catalog,previous=null,{authenticateNewSnapshots=false,trustedAI=false,trustedLifecycle=false,trustedCalibration=false,trustedScene=false,trustedReview=false,trustedLanguage=false,allowNativeTaskCreation=false}={},scope=null){
+  const scopedState=scope?{...state,tasks:state.tasks.filter(t=>scope.taskIds.has(t.id))}:state;
+  const scopedPrevious=scope&&previous?{...previous,tasks:previous.tasks.filter(t=>scope.taskIds.has(t.id))}:previous;
   validateLegacyConfirmations(state,previous);
-  validateLanguageTransition(state,previous,{trustedLanguage,allowNativeTaskCreation});
+  validateLanguageTransition(scopedState,scopedPrevious,{trustedLanguage,allowNativeTaskCreation});
   if(previous&&!trustedAI)for(const session of state.sessions||[]){const old=previous.sessions?.find(s=>s.id===session.id);if(!equal(session.nativeLanguageRetryHistory||[],old?.nativeLanguageRetryHistory||[]))fail('Native language retry history is server-owned and append-only.');}validateLanguageRegistry(state,previous,{trustedLanguage});
   const priorSessions=new Map((previous?.sessions||[]).map(s=>[s.id,s]));
   if(trustedReview){
@@ -242,7 +249,7 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
   if(state?.businessMigrationVersion!==undefined&&state.businessMigrationVersion!==1)fail('业务迁移版本无效。');
   if(state?.legacyDemoArchive!==undefined&&(!object(state.legacyDemoArchive)||state.legacyDemoArchive.schemaVersion!==1||state.businessMigrationVersion!==1))fail('历史演示归档版本无效。');
   if(!object(state)||state.schemaVersion!==1)fail('工作区 state.schemaVersion 必须为1。');
-  try{if(!trustedReview)validateSceneRegistry(state,previous,{trustedScene});}catch(error){fail(error.message);}
+  try{if(!trustedReview)validateSceneRegistry(scopedState,scopedPrevious,{trustedScene});}catch(error){fail(error.message);}
   let scenarios;try{scenarios=validateScenarioRegistry(state);}catch(error){fail(error.message);}
   const knownScenes=new Set([...BUILTIN_SCENARIOS,...scenarios].map(config=>config.id));
   for(const record of [...catalog.rules,...catalog.policies])for(const id of record.sceneIds||[])if(!knownScenes.has(id))fail(`目录场景归属尚未注册：${id}。`);
@@ -273,6 +280,7 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
   const taskIds=unique(state.tasks,'任务'),sessionIds=unique(state.sessions,'会话');unique(state.activity,'活动');
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   for(const task of state.tasks){
+    if(scope&&!scope.taskIds.has(task.id))continue;
     if(trustedReview)continue;
     if(authenticateNewSnapshots&&task.mode==='manual'&&task.scene==='电商评论回复'&&!previous?.tasks.some(t=>t.id===task.id)&&task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY)fail('评价归类冻结口径无效。');
     if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
@@ -334,8 +342,9 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
   const businessIds=new Set();
   for(const session of state.sessions.filter(s=>tasks.get(s.taskId)?.mode==='manual')){const key=JSON.stringify([session.taskId,session.externalId]);if(businessIds.has(key))fail('同一任务内会话标识重复。');businessIds.add(key);}
   const ecommerceRows=new Set();
-  validateTaskScheduler(state);
+  if(!scope||scope.scheduler)validateTaskScheduler(state);
   for(const session of state.sessions){
+    if(scope&&!scope.sessionIds.has(session.id))continue;
     if(trustedReview&&session===priorSessions.get(session.id))continue;
     if(!taskIds.has(session.taskId))fail('会话关联任务不存在。');const task=tasks.get(session.taskId);
     if(!task.sessionIds.includes(session.id))fail('任务缺少会话关联。');identifier(session.externalId,'原会话标识');
@@ -445,6 +454,7 @@ export function validateWorkspace(state,catalog,previous=null,{authenticateNewSn
       if(!next||!equal(without(oldTask,taskAllowed),without(next,taskAllowed)))fail('业务任务与原标识不可删除或改写；仅允许更新授权状态。');
       for(const id of oldTask.sessionIds){
         const before=previous.sessions.find(session=>session.id===id),after=state.sessions.find(session=>session.id===id);
+        if(scope&&equal(before,after))continue;
         if(trustedReview&&before===after)continue;
         if(!after||!equal(without(before,trustedAI?['aiResults','aiExecution','aiDecision','aiDecisionHistory','calibrationAssignments','sceneCapabilities','nativeLanguageRetryHistory']:trustedCalibration?['review','ruleCalibrationRevocations']:['review']),without(after,trustedAI?['aiResults','aiExecution','aiDecision','aiDecisionHistory','calibrationAssignments','sceneCapabilities','nativeLanguageRetryHistory']:trustedCalibration?['review','ruleCalibrationRevocations']:['review'])))fail('业务会话原文、标识与初始结果不可改写。');
         if(isRawTranscriptSession(before))validateRawReviewTimeTransition(before,after,trustedAI);

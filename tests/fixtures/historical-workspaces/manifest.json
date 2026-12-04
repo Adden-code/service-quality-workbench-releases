@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "synthetic": true,
+  "generatedAt": "2026-12-04",
+  "derivation": "Generated once using the public domain, catalog, spreadsheet parser, and inline review functions from the exact repository commits listed below; validated with each historical server validator. No user workspace, model, or network was accessed. JSON and source bytes are fixed golden artifacts; tests never regenerate them.",
+  "fixtures": [
+    {
+      "version": "0.11.24",
+      "commit": "799101b9901ee556094cb0eb6bb583a61ed12bae",
+      "representation": "schemaVersion=1 single document, 22-column synthetic ecommerce import, completed task and human confirmation",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionId": "TASK-IMPORT-20261124-1-S1",
+      "files": [
+        {
+          "path": "0.11.24/workspace.json",
+          "size": 36101,
+          "sha256": "151b4e6864d5b5def55e2774769e6eb97267d104b56dbd6b23d4b677f05de1cb"
+        },
+        {
+          "path": "0.11.24/sources/861edbb5ec00de89326c1e6039a2895ded62c32f378b1cfaf61b2a5fd42a4a8a",
+          "size": 3570,
+          "sha256": "861edbb5ec00de89326c1e6039a2895ded62c32f378b1cfaf61b2a5fd42a4a8a"
+        },
+        {
+          "path": "0.11.24/sources/861edbb5ec00de89326c1e6039a2895ded62c32f378b1cfaf61b2a5fd42a4a8a.json",
+          "size": 165,
+          "sha256": "e652b5927acf2b51176fc77b579fa92cfa7754c6b7bbe03003b8b6cb3a9cdc11"
+        }
+      ]
+    },
+    {
+      "version": "0.11.30",
+      "commit": "ad77b5a81342df7f704ab209f107df2981702f99",
+      "representation": "schemaVersion=1 single document, 22-column synthetic ecommerce import, completed task and human confirmation",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionId": "TASK-IMPORT-20261124-1-S1",
+      "files": [
+        {
+          "path": "0.11.30/workspace.json",
+          "size": 36101,
+          "sha256": "b530c46afbe49695c4748c7fed6657e16ef5a9ab6395c7d019ab7c2208c6e865"
+        },
+        {
+          "path": "0.11.30/sources/8eefcfdf5d0d37945ef70f9d10a921c500550efb15dafc924480e39126a4cbb1",
+          "size": 3569,
+          "sha256": "8eefcfdf5d0d37945ef70f9d10a921c500550efb15dafc924480e39126a4cbb1"
+        },
+        {
+          "path": "0.11.30/sources/8eefcfdf5d0d37945ef70f9d10a921c500550efb15dafc924480e39126a4cbb1.json",
+          "size": 165,
+          "sha256": "21a4743716204ea8da607b870c3e2bdc54ee1fe3e5ba0e50dc540bc15618007b"
+        }
+      ]
+    },
+    {
+      "version": "0.11.33",
+      "commit": "0b14cf9c1468a520f7dcad842302bec54b4549d3",
+      "representation": "schemaVersion=1 single document, 22-column synthetic ecommerce import, completed task and human confirmation",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionId": "TASK-IMPORT-20261124-1-S1",
+      "files": [
+        {
+          "path": "0.11.33/workspace.json",
+          "size": 36101,
+          "sha256": "7a70d87479ff0c6b762d94581902a2d0e50ec5acc8b599673a8c0f0b8df8b2b4"
+        },
+        {
+          "path": "0.11.33/sources/b28e900739b6e340939f8da2495f0a8f084559e4c93d7d763a9f2595a5c40ed0",
+          "size": 3570,
+          "sha256": "b28e900739b6e340939f8da2495f0a8f084559e4c93d7d763a9f2595a5c40ed0"
+        },
+        {
+          "path": "0.11.33/sources/b28e900739b6e340939f8da2495f0a8f084559e4c93d7d763a9f2595a5c40ed0.json",
+          "size": 165,
+          "sha256": "1947695e22c767a8ab09043fbc3d1f16a8b3de215aa3a9f1fbc1949463541b73"
+        }
+      ]
+    },
+    {
+      "version": "0.11.38",
+      "commit": "12902cc6be26d022730fabcc8f1b138e068d00eb",
+      "representation": "schemaVersion=1 single document, 22-column synthetic ecommerce import, completed task and human confirmation, existing 0.11.38 compatibility receipt",
+      "historicalValidatorPassed": true,
+      "taskId": "TASK-IMPORT-20261124-1",
+      "sessionId": "TASK-IMPORT-20261124-1-S1",
+      "files": [
+        {
+          "path": "0.11.38/workspace.json",
+          "size": 37484,
+          "sha256": "fe8abcd0511e5061c550a808878c9213197d3b66fdfb4d1898ea6d54b795cc5a"
+        },
+        {
+          "path": "0.11.38/sources/30b09ef590794c9f54130f38d3e742bf4716ab8aa4b46c62d5be1fd1c5c77058",
+          "size": 3570,
+          "sha256": "30b09ef590794c9f54130f38d3e742bf4716ab8aa4b46c62d5be1fd1c5c77058"
+        },
+        {
+          "path": "0.11.38/sources/30b09ef590794c9f54130f38d3e742bf4716ab8aa4b46c62d5be1fd1c5c77058.json",
+          "size": 165,
+          "sha256": "7a61058f3666210415c082401be57b9bd9d86de76f6dc262cfb588560ba59560"
+        }
+      ]
+    }
+  ]
+}

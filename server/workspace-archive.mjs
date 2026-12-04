@@ -4,7 +4,8 @@ import {isRecordIndex,readRecordDocument} from './workspace-records.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {WorkspaceError,validateWorkspace} from './workspace-validation.mjs';
+import {WorkspaceError} from './workspace-validation.mjs';
+import {validateStoredDocument,verifyWorkspaceSourceFiles} from './workspace-integrity.mjs';
 
 // Uncompressed, length-delimited archive: no executable payload or decompressor.
 const MAGIC=Buffer.from('SQWB0001');
@@ -29,7 +30,7 @@ export function validateBackupPath(name){
 export function validateBackupDocument(bytes){
  let document;try{document=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail('备份中的工作区记录不是有效 JSON。');}
  if(document?.schemaVersion!==1||!Number.isSafeInteger(document.revision)||document.revision<1||!Array.isArray(document.mutations)||new Set(document.mutations.map(item=>item?.id)).size!==document.mutations.length||document.mutations.some(item=>!item||typeof item.id!=='string'||!/^[a-f0-9]{64}$/.test(item.digest)))fail('备份工作区格式不受支持。');
- validateWorkspace(document.state,document.catalog);
+ validateStoredDocument(document);
  return document;
 }
 export function decodeWorkspaceArchive(input){
@@ -50,6 +51,7 @@ export function decodeWorkspaceArchive(input){
  for(const name of names){const parts=name.split('/');for(let i=1;i<parts.length;i++)if(names.has(parts.slice(0,i).join('/')))fail('备份文件和目录路径冲突。');}
  if(offset!==bytes.length||manifest.totalBytes!==totalBytes||manifest.fileCount!==files.size||!files.has('workspace.json'))fail('备份长度或工作区目录不匹配。');
  const document=validateBackupDocument(files.get('workspace.json'));
+ verifyWorkspaceSourceFiles(document.state,document.catalog,files);
  verifyLanguageFileSet(document.state,files);
  if(files.has('excellent-case-library/library.json'))validateExcellentCaseLibraryFile(files.get('excellent-case-library/library.json'));
  return {manifest:{...manifest,...backupSummary(document)},files,document};
@@ -83,6 +85,7 @@ export async function encodeWorkspaceArchive(dataDir,{appVersion='0.10.6'}={}){
  await walk(root);
  const at=files.findIndex(file=>file.path==='workspace.json');if(at<0)fail('工作区尚未初始化，请先打开工作台。');
  const document=validateBackupDocument(contents[at]);
+ verifyWorkspaceSourceFiles(document.state,document.catalog,new Map(files.map((file,i)=>[file.path,contents[i]])));
  verifyLanguageFileSet(document.state,new Map(files.map((file,i)=>[file.path,contents[i]])));
  const libraryIndex=files.findIndex(file=>file.path==='excellent-case-library/library.json');if(libraryIndex>=0)validateExcellentCaseLibraryFile(contents[libraryIndex]);
  const manifest={format:'service-quality-workspace',version:1,appVersion,createdAt:new Date().toISOString(),fileCount:files.length,totalBytes,...backupSummary(document),files};

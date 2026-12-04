@@ -35,19 +35,21 @@ test('new confirmations do not gain legacy compatibility and retain strict class
  assert.doesNotThrow(()=>validateWorkspace(confirmed,catalog,state));assert.equal(migrateLegacyConfirmations({state:confirmed,catalog}).changed,false);
 });
 
-for(const storageMode of ['single','sharded'])test(`legacy confirmed data starts with audited compatibility and preserved history (${storageMode})`,async t=>{
- const {state,catalog}=await legacyConfirmationFixture(),original=structuredClone(state),root=new URL('../outputs/service01138-20261203/test-workspaces/',import.meta.url);await fs.mkdir(root,{recursive:true});
+for(const storageMode of ['single','sharded'])test(`legacy confirmed data starts read-only without adding compatibility receipts (${storageMode})`,async t=>{
+ const {state,catalog,bytes}=await legacyConfirmationFixture(),original=structuredClone(state),root=new URL('../outputs/service01138-20261203/test-workspaces/',import.meta.url);await fs.mkdir(root,{recursive:true});
  const dataDir=await fs.mkdtemp(path.join(fileURLToPath(root),'legacy-'));let store;
  t.after(async()=>{await store?.close();await fs.rm(dataDir,{recursive:true,force:true});});
  const saved={schemaVersion:1,revision:7,state,catalog,mutations:[]};await fs.writeFile(path.join(dataDir,'workspace.json'),JSON.stringify(saved));
+ const source=state.tasks[0].source;await fs.mkdir(path.join(dataDir,'sources'));await fs.writeFile(path.join(dataDir,'sources',source.sha256),bytes);await fs.writeFile(path.join(dataDir,'sources',source.sha256+'.json'),JSON.stringify({...source,createdAt:state.tasks[0].createdAt}));
  assert.throws(()=>validateWorkspace(state,catalog),/确认前须复核/);
  store=await createWorkspaceStore({dataDir,storageMode});const loaded=await store.read(),s=loaded.state.sessions[0];
- assert.equal(s.review.status,'已确认');assert.equal(classificationNeedsJudgment(s,'EC-STEPS'),false);assert.doesNotThrow(()=>validateWorkspace(loaded.state,loaded.catalog));
- const {legacyConfirmation,...review}=s.review;assert.deepEqual(review,original.sessions[0].review);assert.deepEqual(s.aiResults,original.sessions[0].aiResults);assert.deepEqual(s.ecommerce,original.sessions[0].ecommerce);assert.equal(legacyConfirmation.actor,'system-upgrade');
- const backups=await fs.readdir(path.join(dataDir,'backups'));const backup=JSON.parse(await fs.readFile(path.join(dataDir,'backups',backups.find(n=>n.startsWith('workspace-before-business'))),'utf8'));assert.deepEqual(backup,saved);
+ assert.equal(s.review.status,'已确认');assert.deepEqual(s,original.sessions[0]);assert.deepEqual(loaded.state.activity,original.activity);assert.deepEqual(loaded.historicalReadOnly.sessionIds,[s.id]);assert.equal(s.review.legacyConfirmation,undefined);
+ // The current business validator still rejects the obsolete contract. Reading
+ // historical storage no longer invokes it or manufactures a compatibility event.
+ assert.throws(()=>validateWorkspace(loaded.state,loaded.catalog),/确认前须复核/);
  const revision=loaded.revision;await store.close();store=await createWorkspaceStore({dataDir,storageMode});assert.equal((await store.read()).revision,revision);
  const reopened=reopenReview(loaded.state,s.id,'2026-12-03T09:00:00+08:00');assert.equal(classificationNeedsJudgment(reopened.sessions[0],'EC-STEPS'),true);assert.throws(()=>confirmReview(reopened,s.id,'2026-12-03T09:01:00+08:00'),/操作步骤结构/);
- const forged=structuredClone(loaded.state);forged.sessions[0].review.legacyConfirmation.at='2026-12-04T00:00:00Z';assert.throws(()=>validateWorkspace(forged,loaded.catalog,loaded.state),/compatibility|兼容/);
+ await assert.rejects(store.save({baseRevision:revision,mutationId:'reopen-history',state:reopened,catalog:loaded.catalog}),e=>e.code==='HISTORICAL_RECORD_READ_ONLY');
 });
 
 for(const language of ['zh','en'])test(`downloaded ${language} template has readable instructions and row-two data round trips`,async()=>{

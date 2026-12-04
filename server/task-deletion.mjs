@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {WorkspaceError,validateWorkspace} from './workspace-validation.mjs';
+import {WorkspaceError} from './workspace-validation.mjs';
+import {validateStoredWorkspace} from './workspace-integrity.mjs';
 import {isVoidedTask} from '../public/task-lifecycle.mjs';
 const fail=message=>{throw new WorkspaceError(message,409);};
 export function prepareTaskDeletion(document,input,{backupPath='pending',at=new Date().toISOString()}={}){
@@ -18,7 +19,7 @@ export function prepareTaskDeletion(document,input,{backupPath='pending',at=new 
  if(state.aiTaskQueue)state.aiTaskQueue.entries=state.aiTaskQueue.entries.filter(e=>e.taskId!==task.id);
  const minimal=Object.fromEntries(['id','name','mode','scene','source','createdAt','importLineage'].filter(k=>task[k]!==undefined).map(k=>[k,structuredClone(task[k])]));
  (state.taskDeletionAudit??=[]).push({task:minimal,at,actor:input.actor.trim(),reason:input.reason.trim(),administratorConfirmed:true,backupPath,sessionCount:rows.length,lifecycle:structuredClone(task.lifecycle),snapshotSha256:createHash('sha256').update(JSON.stringify({task,rows})).digest('hex')});
- validateWorkspace(state,next.catalog);return next;
+ validateStoredWorkspace(state,next.catalog);return next;
 }
 // Work on a validated backup map, never delete paths supplied by the browser.
 // The restore transaction installs this map atomically and retains a complete backup.

@@ -32,7 +32,7 @@ test('incremental PUT stays below request limit for a 40MB workspace and preserv
  await other.reload();assert.deepEqual(other.snapshot.state,client.snapshot.state);
 });
 test('negotiated client loads large workspaces in bounded slices and retains revision conflict/idempotent semantics',async t=>{
- const root=path.resolve('tests/artifacts/transport01114');await fs.mkdir(root,{recursive:true});const dir=await fs.mkdtemp(path.join(root,'test-')),raw=largeWorkspace({count:40,megabytes:3});await fs.writeFile(path.join(dir,'workspace.json'),JSON.stringify(raw));
+ const root=path.resolve('tests/artifacts/transport01114');await fs.mkdir(root,{recursive:true});const dir=await fs.mkdtemp(path.join(root,'test-')),raw=largeWorkspace({count:40,megabytes:3});await fs.writeFile(path.join(dir,'workspace.json'),JSON.stringify(raw));await writePerformanceSources(dir);
  let server=await createWorkbenchServer({dataDir:dir,storageMode:'sharded'});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,origin='http://127.0.0.1:'+port,requests=[];let drop=false;
  const fetchImpl=async(url,options={})=>{const r=await fetch(origin+url,{...options,headers:{Origin:origin,...options.headers}});requests.push({url,bytes:Number(r.headers.get('X-Response-Bytes')),status:r.status});if(drop&&url==='/api/review'){drop=false;await r.arrayBuffer();throw new Error('Synthetic response lost after committed write');}return r;};
  const client=createWorkspaceClient({fetchImpl,incrementalTransport:true,structuralSharing:true}),other=createWorkspaceClient({fetchImpl,incrementalTransport:true});
