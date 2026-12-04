@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {TRANSPORT_ERRORS} from '../public/model-transport-locale.mjs';
 import * as bundledZip from '../public/vendor/jszip.min.js';
 // Source checkout treats .js as ESM; the standalone installed payload uses CJS.
 // JSZip exposes its constructor differently in those two module environments.
@@ -10,6 +11,7 @@ export const MAX_DIAGNOSTIC_BYTES=10*1024*1024;
 const READ_BUDGET=64*1024*1024,TRACE_LIMIT=32*1024*1024;
 const states=new Set(['pending','queued','running','paused','completed','partial','failed','skipped','cancelled','interrupted','idle','not_run']);
 const errors=new Set(['rate_limit','authentication','permission','request_rejected','timeout','invalid_output','output_truncated','input_too_large','network','provider_unavailable','provider_error','interrupted','validation_failed','trace_storage','trace_snapshot']);
+for(const code of Object.keys(TRANSPORT_ERRORS)){errors.add(code);errors.add(code.toLowerCase());}
 const events=new Set(['APP_CLOSE_FAILED','WORKER_CLOSE_FAILED','CONTROL_CLOSE_FAILED','STOPPED','CONTROL_ERROR','STARTING','WORKER_SPAWN_FAILED','WORKER_EXIT','WORKER_HEALTHY','APP_ERROR','READY','START_FAILED','START_TIMEOUT','APP_START_FAILED','PORT_IN_USE']);
 const capabilities=['intent','demandSummary','negativeVoice','ecommerceClassification','site','translation','timing'];
 const status=v=>states.has(v)?v:'other';
@@ -21,7 +23,8 @@ const histogram=items=>{const counts={};for(const item of items)counts[status(it
 export function safeModelConfiguration(config={}){
  const containsSecret=value=>typeof config.apiKey==='string'&&config.apiKey.length>0&&(String(value).includes(config.apiKey)||String(value).includes(encodeURIComponent(config.apiKey)));
  let baseUrl=null;try{const u=new URL(config.baseUrl);if(['https:','http:'].includes(u.protocol)){u.username='';u.password='';u.search='';u.hash='';if(containsSecret(u.pathname))u.pathname='/[credential-path-omitted]';baseUrl=u.toString().slice(0,4096);}}catch{}
- return {baseUrl,model:typeof config.model==='string'&&!containsSecret(config.model)&&/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,159}$/u.test(config.model)?config.model:null,authMode:['none','bearer'].includes(config.authMode)?config.authMode:null};
+ const connection=config.transport,engines=['native-node','spring-ai'];
+ return {baseUrl,model:typeof config.model==='string'&&!containsSecret(config.model)&&/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,159}$/u.test(config.model)?config.model:null,authMode:['none','bearer'].includes(config.authMode)?config.authMode:null,...(connection&&engines.includes(connection.activeEngine)&&engines.includes(connection.selectedEngine)?{transport:{activeEngine:connection.activeEngine,selectedEngine:connection.selectedEngine,restartRequired:connection.restartRequired===true,systemCaEnabled:connection.systemCaEnabled===true,proxyEnvironmentEnabled:connection.proxyEnvironmentEnabled===true,nodeVersion:process.versions.node}}:{})};
 }
 export function diagnosticMetadata(document={},build={}){
  const state=document.state||{},tasks=state.tasks||[],sessions=state.sessions||[],queue=state.aiTaskQueue||{};

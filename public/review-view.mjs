@@ -27,12 +27,14 @@ import {isDefaultEffectivePolicy,isAIFinal,requiresHumanReview,getReviewRouting,
 import {reviewRoutingSummary,batchReturnControl,aiFinalFooter} from './review-routing-ui.mjs';
 
 import {isInactiveTask} from './task-lifecycle.mjs';
+import {historicalReadOnlyTask,historicalReadOnlySession} from './historical-readonly.mjs';
+import {historicalReadOnlyMessage,historicalReadOnlyNotice} from './historical-readonly-view.mjs';
 import {readingLayout} from './raw-review-layout.mjs';
 export const resolvePolicy=id=>policies.find(p=>p.id===id||p.sections?.some(s=>s.id===id));
 export function availableSessions(state){return state.sessions.filter(s=>{const t=state.tasks.find(t=>t.id===s.taskId);return !t||!isInactiveTask(t)&&(!['待质检','质检中'].includes(t.status)||t.mode==='manual'&&getReviewPresentation(s).ready);});}
 export function reviewQueue(state,ui){
   const history=ui.reviewTaskId&&isInactiveTask(state.tasks.find(t=>t.id===ui.reviewTaskId)),available=history?state.sessions.filter(s=>s.taskId===ui.reviewTaskId):availableSessions(state),query=(ui.reviewQuery||'').toLowerCase();
-  return available.filter(s=>(!ui.reviewTaskId||s.taskId===ui.reviewTaskId)&&(!ui.reviewSceneFilter||s.scene===ui.reviewSceneFilter)&&(history||ui.reviewStatus==='全部'||(ui.reviewStatus==='待确认'?requiresHumanReview(s):ui.reviewStatus==='AI失败'?s.aiExecution?.status==='failed':ui.reviewStatus==='AI初判待确认'?getReviewPresentation(s).initialPending:['AI终判免审','AI已判定'].includes(ui.reviewStatus)?isAIFinal(s):ui.reviewStatus==='已处理待补充'?isProcessedUnknown(s):s.review.status==='已确认'))&&`${s.externalId}${s.topic}${s.product}`.toLowerCase().includes(query));
+  return available.filter(s=>(!['待确认','AI失败','AI初判待确认','已处理待补充'].includes(ui.reviewStatus)||!historicalReadOnlySession(ui.historicalReadOnly,s))&&(!ui.reviewTaskId||s.taskId===ui.reviewTaskId)&&(!ui.reviewSceneFilter||s.scene===ui.reviewSceneFilter)&&(history||ui.reviewStatus==='全部'||(ui.reviewStatus==='待确认'?requiresHumanReview(s):ui.reviewStatus==='AI失败'?s.aiExecution?.status==='failed':ui.reviewStatus==='AI初判待确认'?getReviewPresentation(s).initialPending:['AI终判免审','AI已判定'].includes(ui.reviewStatus)?isAIFinal(s):ui.reviewStatus==='已处理待补充'?isProcessedUnknown(s):s.review.status==='已确认'))&&`${s.externalId}${s.topic}${s.product}`.toLowerCase().includes(query));
 }
 
 export function reviewHeader(state,ui){
@@ -75,6 +77,7 @@ function resultCard(result,ui,confirmed,task){
 
 export function humanFooter(session,overall,ui,state){
   if(!session)return reviewWaitingView(reviewQueue(state,{...ui,reviewStatus:'全部'}),ui);
+  if(historicalReadOnlySession(ui.historicalReadOnly,session))return `<p class="hint">${e(historicalReadOnlyMessage())}</p>`;
  if(isInactiveTask(state?.tasks.find(t=>t.id===session.taskId)))return uiLiteral('<p class="hint">历史只读 · 已移出审核工作流</p>');
   if(isProcessedUnknown(session))return processedUnknownFooter(session,ui);
   if(isRawTranscriptSession(session))return rawHumanFooter(session,ui,state);
@@ -113,6 +116,7 @@ export function updateRuleDisclosure(root,id,open,options={}){
 
 export function reviewView(state,ui){
  const historyTask=state.tasks.find(t=>t.id===ui.reviewTaskId);
+ if(historicalReadOnlyTask(ui.historicalReadOnly,historyTask))return historicalReadOnlyNotice(historyTask)+taskHistoryView(state,historyTask,ui);
  if(isInactiveTask(historyTask))return uiHtml`<div class="history-navigation"><button class="btn" data-act="task-detail" data-id="${e(historyTask.id)}">任务管理与审计</button><span>恢复、作废和删除请进入任务管理；历史判定只读。</span></div>`+taskHistoryView(state,historyTask,ui);
 
   const completion=reviewCompletion(state,ui);ui.reviewScopeComplete=completion.complete;
@@ -126,6 +130,7 @@ export function reviewView(state,ui){
     ui.highlightedTurns=first?.final?.evidence||first?.evidence||[];
   }
   if(!session)return reviewWaitingView(reviewQueue(state,{...ui,reviewStatus:'全部'}),ui);
+  if(historicalReadOnlySession(ui.historicalReadOnly,session)){const task=state.tasks.find(t=>t.id===session.taskId);return historicalReadOnlyNotice(task)+taskHistoryView({...state,sessions:state.sessions.filter(s=>s.taskId===task.id&&historicalReadOnlySession(ui.historicalReadOnly,s))},task,{...ui,historySessionFilter:session.id});}
   if(isRawTranscriptSession(session))return rawReviewView(state,ui,{session,queue,allQueue:reviewQueue(state,{...ui,reviewStatus:'全部'})});
   const queueStart=Math.floor(Math.max(0,queue.findIndex(s=>s.id===session.id))/50)*50,queuePage=queue.slice(queueStart,queueStart+50);
   const confirmed=session?.review.status==='已确认',results=session?getSessionResults(session):[];

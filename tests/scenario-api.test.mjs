@@ -24,17 +24,23 @@ function localRequest(url,{method='GET',headers={},body}={}){
   });
 }
 
-async function setup(t,{enabled=true}={}){
+async function setup(t,{enabled=true,transport=false}={}){
   await fs.mkdir(base,{recursive:true});const dataDir=await fs.mkdtemp(path.join(base,'api-')),calls=[];
-  const settings={baseUrl:'http://127.0.0.1:1/v1',model:'local-api-test',authMode:'none',timeoutMs:120000,reasoningEffort:'low',maxTokens:null};
+  const settings={baseUrl:'http://127.0.0.1:1/v1',model:'local-api-test',authMode:'none',timeoutMs:120000,reasoningEffort:'low',maxTokens:null,...(transport?{executionTransport:{engine:'native-node',contractVersion:'chat-completions-v1'},connectionTested:false}:{})};
   const server=await createWorkbenchServer({dataDir,modelConfig:{getPrivate:()=>({...settings}),publicConfig:()=>({...settings,configured:true})},arkClient:{engine:'local-substitute',prepareRules:async request=>{calls.push(request.input);return{candidates:[],modelId:'local-api-test',promptVersion:'test'};}}});
   server.listen(0,'127.0.0.1');await once(server,'listening');const origin=`http://127.0.0.1:${server.address().port}`;
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));await server.closeWorkspace();assert.ok(path.resolve(dataDir).startsWith(path.resolve(base)+path.sep));await fs.rm(dataDir,{recursive:true,force:true});});
   const initial=await(await localRequest(origin+'/api/workspace')).json(),headers={'Content-Type':'application/json',Origin:origin,'X-Workspace-Token':initial.token};
   const state={...createBusinessState(),scenarios:[{...config(),enabled}]},catalog=createBusinessCatalog();
   const saved=await localRequest(origin+'/api/workspace',{method:'PUT',headers,body:JSON.stringify({baseRevision:0,mutationId:'initial',state,catalog})});assert.equal(saved.status,200,await saved.text());
-  return{origin,headers,calls};
+  return{origin,headers,calls,settings};
 }
+
+test('01139 rule preparation cannot bypass a changed transport trust approval',async t=>{
+ const f=await setup(t,{transport:true}),request=()=>localRequest(f.origin+'/api/rules/prepare',{method:'POST',headers:f.headers,body:JSON.stringify({text:'Synthetic rule text.',scene:'SCENE-API',sourceName:'synthetic.txt'})});
+ const blocked=await request();assert.equal(blocked.status,409);assert.match(await blocked.text(),/CONNECTION_REQUIRED/);assert.equal(f.calls.length,0);
+ f.settings.connectionTested=true;const allowed=await request();assert.equal(allowed.status,200,await allowed.text());assert.equal(f.calls.length,1);
+});
 
 test('registered custom scene can prepare rule candidates through authenticated HTTP',async t=>{
   const f=await setup(t);const response=await localRequest(f.origin+'/api/rules/prepare',{method:'POST',headers:f.headers,body:JSON.stringify({text:'客服应说明退货条件。',scene:'SCENE-API',sourceName:'本地测试规则'})});

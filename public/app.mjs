@@ -60,6 +60,8 @@ import {createReviewShortcutHandler,firstReviewActionControl} from './review-sho
 import {createPendingResolutionManager} from './pending-resolution-manager.mjs';
 import {createQualityInsightsManager} from './quality-insights-ui.mjs';
 import {modelConnectionBadge} from './model-ui.mjs';
+import {modelTransportPanel} from './model-transport-view.mjs';
+import {historicalReadOnlySession} from './historical-readonly.mjs';
 import {createBusinessExportManager} from './business-export-manager.mjs';
 import {openExcellentCaseLibrary} from './excellent-case-library-ui.mjs';
 import {businessTasks} from './business-export-view.mjs';
@@ -92,7 +94,7 @@ let state=createBusinessState(),catalog=createBusinessCatalog();
 let languageChoice='',languageSaving=false,languageStage=0;
 const businessExportManager=createBusinessExportManager({api:businessExportApi,getState:()=>scoped(),getUI:()=>ui,onRender:()=>render(),download,notify:toast});
 const rawWorkbenchManager=createRawWorkbenchManager({getState:()=>state,getUI:()=>ui,getDialog:()=>dialog,getModelConfig:()=>ui.modelConfig,openDialog,closeDialog,renderDialog,render,toast,download,api:businessExportApi,configureModel:origin=>openModelSettings({returnDialog:origin}),commit,selectSession,reinspect:beginRawReinspection});
-const rawReviewTimer=createRawReviewTimer({getSession:current,isActive:()=>ui.page==='review'&&(!dialog||['raw-edit','confirm-review','pending','policy','rule'].includes(dialog.type))&&document.visibilityState!=='hidden'&&(document.hasFocus?.()??true),save:packet=>commit(latest=>recordRawReviewTime(latest,packet),undefined,{reviewSessionId:packet.sessionId,deferRender:true,command:{action:'time',sessionId:packet.sessionId,packet,at:packet.now}})});
+const rawReviewTimer=createRawReviewTimer({getSession:current,isActive:()=>ui.page==='review'&&!historicalReadOnlySession(workspace.snapshot?.historicalReadOnly,current())&&(!dialog||['raw-edit','confirm-review','pending','policy','rule'].includes(dialog.type))&&document.visibilityState!=='hidden'&&(document.hasFocus?.()??true),save:packet=>commit(latest=>recordRawReviewTime(latest,packet),undefined,{reviewSessionId:packet.sessionId,deferRender:true,command:{action:'time',sessionId:packet.sessionId,packet,at:packet.now}})});
 
 async function businessExportApi(url,{method='GET',body,signal}={}){
   const token=workspace.token;if(!token)throw new Error('工作区尚未加载，请稍后重试。');
@@ -255,6 +257,7 @@ function restoreFocus(identity){
 }
 function render(){
   if(composingInput?.isConnected)return;
+  ui.historicalReadOnly=workspace.snapshot?.historicalReadOnly;
   const languageScreen=languageAcceptanceScreen(state,{choice:languageChoice,saving:languageSaving,stage:languageStage});
   if(languageScreen){renderUpdate(document.getElementById('app'),languageScreen);document.title=uiT('会话质检工作台');return;}
   const samePage=lastPage===ui.page;
@@ -262,7 +265,7 @@ function render(){
   const focused=samePage&&document.getElementById('app').contains(document.activeElement)?focusIdentity(document.activeElement):null;
   const scrolls=samePage?['.session-queue-list','#messages','.result-list'].map(selector=>({selector,top:document.querySelector(selector)?.scrollTop||0,left:document.querySelector(selector)?.scrollLeft||0})):[];
   const page=navigation.find(n=>n[0]===ui.page)||navigation[0];
-  const viewState=scoped(),reviewBreakdown=reviewQueueBreakdown({...viewState,sessions:availableSessions(viewState)});
+  const viewState=scoped(),reviewBreakdown=reviewQueueBreakdown({...viewState,sessions:availableSessions(viewState).filter(s=>!historicalReadOnlySession(ui.historicalReadOnly,s))});
   const businessAvailable=businessTasks(viewState).length>0;
   const views={overview:overviewView,tasks:(viewState,viewUi)=>viewUi.taskDetailId?taskDetailView(viewState,viewUi):tasksView(viewState,viewUi),review:reviewView,rules:(_state,viewUi)=>catalogManager.view('rules',viewUi),knowledge:(_state,viewUi)=>catalogManager.view('policies',viewUi),exports:(s,u)=>businessAvailable?uiHtml`${businessExportManager.view(s,u)}<details class="panel advanced-audit-export" data-disclosure="audit-exports"><summary>追溯与审计导出（高级）</summary>${exportsView(s,u)}</details>`:exportsView(s,u)};
   let content;
@@ -507,6 +510,12 @@ async function openModelSettings({returnDialog=null}={}){
 }
 async function modelAction(action){
   const owner=dialog;if(owner?.type!=='model-settings')return;
+  if(action==='model-transport-save'){
+    const engine=document.getElementById('model-transport')?.value;lockSaving(true);
+    try{owner.config=ui.modelConfig=await workspace.saveModelTransport(engine);owner.error='';if(dialog===owner){const panel=document.querySelector('.model-transport');if(panel)panel.outerHTML=modelTransportPanel(owner.config);}}
+    catch(error){owner.error=error.message;if(dialog===owner)document.getElementById('model-error').textContent=uiError(error);}
+    finally{lockSaving(false);}return;
+  }
   const values=Object.fromEntries([['model','model-id'],['baseUrl','model-base-url'],['authMode','model-auth-mode'],['apiKey','model-api-key'],['timeoutSeconds','model-timeout'],['reasoningEffort','model-reasoning-effort'],['maxTokens','model-max-tokens'],['deploymentRevision','model-deployment-revision'],['reasoningConfigVersion','model-reasoning-version']].map(([name,id])=>[name,document.getElementById(id)?.value??'']));
   let testStarted=false;
   const refreshConnection=()=>{
@@ -630,7 +639,7 @@ document.addEventListener('click',async event=>{
     }
     if(action==='triage-diagnostics'){openDialog({type:'triage-diagnostics',taskId:button.dataset.id||''});return;}
     if(action==='model-settings'){await openModelSettings();return;}
-    if(action==='model-save'||action==='model-test'){await modelAction(action);return;}
+    if(action==='model-save'||action==='model-test'||action==='model-transport-save'){await modelAction(action);return;}
     if(action==='run-ai'){await runAiTask(id);return;}
     if(action==='retry-scene-dependencies'){const session=state.sessions.find(s=>s.id===id);if(!session)throw new Error('会话不存在。');lockSaving(true);toast('正在重试本行依赖项，已保存的人工记录会保留。');try{adoptWorkspace(await workspace.retryDependencies(session.taskId,session.id));}finally{lockSaving(false);}render();toast('本行依赖重试已保存；如有人工记录，请查看候选判断后自行核对并重新确认。');return;}
     if(action==='pause-ai-queue'){lockSaving(true);try{adoptWorkspace(await workspace.pauseAIQueue());}finally{lockSaving(false);}render();toast('已暂停全部AI派发，正在处理的结果会保存');return;}

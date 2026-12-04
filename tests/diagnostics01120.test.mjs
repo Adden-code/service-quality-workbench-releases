@@ -50,6 +50,8 @@ test('diagnostic route requires current origin and token, rejects business-conte
 test('standalone installed module layout loads ZIP without checkout ESM globals',async t=>{
  const dir=await directory(t);await fs.mkdir(path.join(dir,'server'));await fs.mkdir(path.join(dir,'public/vendor'),{recursive:true});await fs.mkdir(path.join(dir,'data'));
  await fs.writeFile(path.join(dir,'package.json'),'{}');await fs.copyFile(new URL('../server/diagnostics.mjs',import.meta.url),path.join(dir,'server/diagnostics.mjs'));await fs.copyFile(new URL('../public/vendor/jszip.min.js',import.meta.url),path.join(dir,'public/vendor/jszip.min.js'));
+ await fs.copyFile(new URL('../public/model-transport-locale.mjs',import.meta.url),path.join(dir,'public/model-transport-locale.mjs'));
+ await fs.copyFile(new URL('../public/workspace-integrity-locale-en.mjs',import.meta.url),path.join(dir,'public/workspace-integrity-locale-en.mjs'));
  await fs.writeFile(path.join(dir,'check.mjs'),`import {createDiagnosticBundle} from './server/diagnostics.mjs';const result=await createDiagnosticBundle({dataDir:new URL('./data',import.meta.url).pathname.replace(/^\\/(\\w:)/,'$1'),document:{},modelConfig:{},build:{}});console.log(result.bytes.length);`.replace("new URL('./data',import.meta.url).pathname.replace(/^\\/(\\w:)/,'$1')",JSON.stringify(path.join(dir,'data'))));
  const result=await promisify(execFile)(process.execPath,[path.join(dir,'check.mjs')],{windowsHide:true});assert.ok(Number(result.stdout.trim())>0);
 });

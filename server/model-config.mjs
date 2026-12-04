@@ -3,6 +3,9 @@ import {mkdir,readFile,open,rename,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
+import {MODEL_CONFIG_FIELDS} from '../public/model-contract-fields.mjs';
+import {TRANSPORT_ERRORS} from '../public/model-transport-locale.mjs';
+export {MODEL_CONFIG_FIELDS,MODEL_SNAPSHOT_FIELDS} from '../public/model-contract-fields.mjs';
 
 export const ARK_BASE_URL='https://ark.cn-beijing.volces.com/api/plan/v3';
 export const DEFAULT_MODEL='glm-5.3-flash';
@@ -10,10 +13,15 @@ const PROVIDER='volcengine-ark';
 export class ModelConfigError extends Error {
   constructor(code,message,status=400){super(message);this.name='ModelConfigError';this.code=code;this.status=status;}
 }
+// Actual runtime configurations carry a transport contract. Legacy persisted
+// snapshots remain readable; only a new provider call requires current approval.
+export function requireTestedExecutionConnection(config){
+ if(config?.executionTransport&&config.connectionTested!==true)throw new ModelConfigError('CONNECTION_REQUIRED',TRANSPORT_ERRORS.DELIVERY_CONNECTION_REQUIRED[0],409);
+ return config;
+}
 const invalid=message=>{throw new ModelConfigError('INVALID_CONFIG',message);};
 const validModel=value=>typeof value==='string'&&[...value].length<=160&&/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(value);
 const validKey=value=>typeof value==='string'&&value.length>=8&&value.length<=4096&&!/[\s\p{Cc}]/u.test(value);
-export const MODEL_CONFIG_FIELDS=Object.freeze(['baseUrl','model','authMode','timeoutMs','reasoningEffort','maxTokens','deploymentRevision','reasoningConfigVersion']);
 export function canonicalModelBaseUrl(value) {
   if(typeof value!=='string'||!/^https?:\/\//i.test(value)||value.length>4096||/[\s\p{Cc}?#\\]/u.test(value)||/^https?:\/\/[^/]*@/i.test(value))invalid('模型地址须为不含账号、查询参数或片段的 HTTP/HTTPS 基础地址。');
   let url;try{url=new URL(value);}catch{invalid('模型地址须为有效的 HTTP/HTTPS 基础地址。');}
@@ -31,6 +39,8 @@ export function modelConfigSnapshot(config={}) {
   if(value.reasoningEffort!==null&&!['low','high','max'].includes(value.reasoningEffort))invalid('模型推理强度无效。');
   if(value.maxTokens!==null&&(!Number.isSafeInteger(value.maxTokens)||value.maxTokens<16||value.maxTokens>65536))invalid('模型输出预算须为 16 至 65536 的整数，或留空采用节点默认值。');
   for(const k of ['deploymentRevision','reasoningConfigVersion']){const v=config[k];if(v===undefined||v===null||v==='')continue;if(typeof v!=='string'||!v.trim()||v.length>160||/[\p{Cc}]/u.test(v))invalid('模型部署或推理配置版本无效。');value[k]=v.trim();}
+  // Absence is meaningful for pre-0.11.39 snapshots: never rewrite their hash.
+  if(config.executionTransport!==undefined){const transport=config.executionTransport;if(!transport||!['native-node','spring-ai'].includes(transport.engine)||transport.contractVersion!=='chat-completions-v1')invalid('连接方式无效，请选择 Node 直连或 Java 兼容连接。');value.executionTransport={engine:transport.engine,contractVersion:transport.contractVersion};}
   return value;
 }
 export const modelConfigFingerprint=config=>createHash('sha256').update(JSON.stringify(modelConfigSnapshot(config)),'utf8').digest('hex');
@@ -76,7 +86,7 @@ async function atomicSave(filename,value) {
 
 /** Legacy ARK_API_KEY and ARK_MODEL_ID override saved values independently at
  * the legacy endpoint only. Environment values never persist automatically. */
-export async function createModelConfig({dataDir,protectSecret=protectWindowsSecret,unprotectSecret=unprotectWindowsSecret,env=process.env,initialDefaults,bootstrapFile}={}) {
+export async function createModelConfig({dataDir,protectSecret=protectWindowsSecret,unprotectSecret=unprotectWindowsSecret,env=process.env,initialDefaults,bootstrapFile,executionTransport,networkBinding}={}) {
   if(typeof dataDir!=='string'||!dataDir)invalid('模型配置缺少本地存储目录。');
   const envKey=env.ARK_API_KEY||null,envModel=env.ARK_MODEL_ID||null;
   if(envKey!==null&&!validKey(envKey))invalid('ARK_API_KEY 环境变量格式无效。');
@@ -109,10 +119,10 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
   // Legacy environment credentials are bound to their original provider, never
   // reused for a newly configured endpoint. This is a single-endpoint store.
   const activeKey=()=>saved.baseUrl===ARK_BASE_URL&&envKey?envKey:savedKey;
-  const effectiveOptions=()=>modelConfigSnapshot({...saved,model:saved.baseUrl===ARK_BASE_URL&&envModel?envModel:saved.model});
+  const effectiveOptions=()=>modelConfigSnapshot({...saved,model:saved.baseUrl===ARK_BASE_URL&&envModel?envModel:saved.model,...(executionTransport?{executionTransport}: {})});
   // Bound to encrypted credential identity, never to a digest of the plaintext key.
   // Environment credentials require a new test after process restart.
-  const binding=()=>createHash('sha256').update(JSON.stringify([effectiveOptions(),saved.authMode==='none'?null:saved.baseUrl===ARK_BASE_URL&&envKey?environmentBinding:saved.apiKeyCiphertext])).digest('hex');
+  const binding=()=>createHash('sha256').update(JSON.stringify([effectiveOptions(),saved.authMode==='none'?null:saved.baseUrl===ARK_BASE_URL&&envKey?environmentBinding:saved.apiKeyCiphertext,...(networkBinding?[networkBinding]:[])])).digest('hex');
   const publicConfig=()=>{const configured=saved.authMode==='none'||Boolean(activeKey()),connectionTested=configured&&saved.connectionTest?.binding===binding();return {provider:PROVIDER,...effectiveOptions(),configured,keyConfigured:Boolean(activeKey()),connectionTested,connectionTestedAt:connectionTested?saved.connectionTest.testedAt:null,...(automaticConnectionStatus?{automaticConnectionStatus}:{})};};
   const privateConfig=()=>({...publicConfig(),apiKey:saved.authMode==='none'?null:activeKey()||null});
   const needsFactoryConnectionTest=()=>Boolean(saved.factoryProvisioning&&publicConfig().configured&&!publicConfig().connectionTested);

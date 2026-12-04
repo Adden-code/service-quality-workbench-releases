@@ -5,11 +5,16 @@ import {getConfig,queryInstance,stopInstance,stopInstallation,validateResources,
 import {productVersion} from './version.mjs';
 import {randomBytes} from 'node:crypto';
 import {readStartupFailure} from './startup-diagnostics.mjs';
+import {nodeNetworkOptions} from '../server/execution-transport.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const fail=(code,message)=>Object.assign(new Error(message),{code,portable:true});
 async function startDetached(config,env){
-  const child=spawn(config.nodeExe,[config.runtimeScript,'--supervise'],{cwd:config.rootDir,env:{...env,DEMO_DATA_DIR:config.dataDir,DEMO_PORT:String(config.appPort),WORKBENCH_WORKER_PORT:String(config.workerPort),PORTABLE_STARTUP_TIMEOUT_MS:String(config.startupTimeoutMs)},detached:true,windowsHide:true,stdio:'ignore'});
+  // This is the actual long-lived supervisor, not just the short-lived desktop
+  // bridge. Corporate roots must be available to the fetch calls it executes.
+  const childEnv={...env,DEMO_DATA_DIR:config.dataDir,DEMO_PORT:String(config.appPort),WORKBENCH_WORKER_PORT:String(config.workerPort),PORTABLE_STARTUP_TIMEOUT_MS:String(config.startupTimeoutMs)};
+  if(nodeNetworkOptions({env:childEnv,args:[]}).proxy){const noProxy=[childEnv.NO_PROXY||childEnv.no_proxy||'','localhost','127.0.0.1','::1'].filter(Boolean).join(',');childEnv.NO_PROXY=noProxy;childEnv.no_proxy=noProxy;}
+  const child=spawn(config.nodeExe,['--use-system-ca',config.runtimeScript,'--supervise'],{cwd:config.rootDir,env:childEnv,detached:true,windowsHide:true,stdio:'ignore'});
   await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',()=>reject(fail('SUPERVISOR_SPAWN_FAILED','无法启动随包Node主管，请检查完整解压目录。')));});
   child.unref();return child;
 }
@@ -21,7 +26,7 @@ async function openBrowser(url){
 }
 export async function runPortableCommand(args=[],{config=getConfig(),env=process.env,startDetached:start=startDetached,openBrowser:open=openBrowser,write=value=>console.log(value)}={}){
   if(args.some(arg=>!['--no-open','--status','--stop','--stop-installation'].includes(arg))||(['--status','--stop','--stop-installation'].filter(arg=>args.includes(arg)).length>1))throw fail('INVALID_ARGUMENT','支持参数：--no-open、--status、--stop、--stop-installation。');
-  if(args.includes('--status')){const status=await queryInstance(config)||{version:1,productVersion,state:'stopped',engine:'spring-ai',appPort:config.appPort,workerPort:config.workerPort};write(JSON.stringify(status));return status;}
+  if(args.includes('--status')){const status=await queryInstance(config)||{version:1,productVersion,state:'stopped',engine:config.executionEngine||'native-node',appPort:config.appPort,workerPort:config.workerPort};write(JSON.stringify(status));return status;}
   if(args.includes('--stop')){const status=await stopInstance(config);write(JSON.stringify(status));return status;}
   if(args.includes('--stop-installation')){const status=await stopInstallation(config);write(JSON.stringify(status));return status;}
   let status=await queryInstance(config),started=false,child;const attempt=randomBytes(16).toString('hex');

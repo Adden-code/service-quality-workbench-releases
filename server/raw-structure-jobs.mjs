@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_MESSAGES,MODEL_NETWORK_STOP_CODES} from './model-network-errors.mjs';
 import {activeDesktopJobCount} from './desktop-activity.mjs';
 // User-triggered derivative export only. These jobs never write sessions,
 // inspection evidence, human reviews, or any optional result back to a task.
@@ -45,8 +46,8 @@ function bounded(value,secret){
  const sanitize=item=>typeof item==='string'?(secret?item.split(secret).join('[已隐藏密钥]'):item):Array.isArray(item)?item.map(sanitize):item&&typeof item==='object'?Object.fromEntries(Object.entries(item).filter(([key])=>!['apikey','authorization','proxyauthorization'].includes(key.toLowerCase().replace(/[\s_-]/g,''))).map(([key,item])=>[key,sanitize(item)])):item??null;
  const safe=sanitize(value),text=JSON.stringify(safe);return Buffer.byteLength(text)<48000?safe:{truncated:true,bytes:Buffer.byteLength(text),sha256:hash(text),preview:text.slice(0,3000),reason:'完整原文和成功输出保留于本任务冻结来源及节点结果。'};
 }
-function problem(error){const code=String(error?.code||'PROVIDER_ERROR').toUpperCase();return{errorCode:code,error:code==='INVALID_OUTPUT'?'AI结构化输出未通过逐字来源校验。':code==='INPUT_TOO_LARGE'?'完整原文超过结构化输入预算，未截断。':['AUTH','UNAUTHORIZED','FORBIDDEN','NOT_CONFIGURED','CONNECTION_REQUIRED','INVALID_CONFIG'].includes(code)?'模型设置或权限需修复并测试后继续。':'结构化请求未完成，原文保留；可重试失败行。'};}
-const fatal=code=>['AUTH','AUTHENTICATION','PERMISSION','REQUEST_REJECTED','UNAUTHORIZED','FORBIDDEN','NOT_CONFIGURED','CONNECTION_REQUIRED','INVALID_CONFIG'].includes(code);
+function problem(error){const code=String(error?.code||'PROVIDER_ERROR').toUpperCase();return{errorCode:code,error:MODEL_NETWORK_MESSAGES[code.toLowerCase()]||(code==='INVALID_OUTPUT'?'AI结构化输出未通过逐字来源校验。':code==='INPUT_TOO_LARGE'?'完整原文超过结构化输入预算，未截断。':['AUTH','UNAUTHORIZED','FORBIDDEN','NOT_CONFIGURED','CONNECTION_REQUIRED','INVALID_CONFIG'].includes(code)?'模型设置或权限需修复并测试后继续。':'结构化请求未完成，原文保留；可重试失败行。')};}
+const fatal=code=>[...MODEL_NETWORK_STOP_CODES.map(code=>code.toUpperCase()),'AUTH','AUTHENTICATION','PERMISSION','REQUEST_REJECTED','UNAUTHORIZED','FORBIDDEN','NOT_CONFIGURED','CONNECTION_REQUIRED','INVALID_CONFIG'].includes(code);
 const retryable=code=>!fatal(code)&&!['INPUT_TOO_LARGE','INVALID_INPUT'].includes(code);
 
 export async function createRawStructureJobs({dataDir,store,modelConfig,client,traceStore,maxAttempts=2,retryDelayMs=500,onError=()=>{}}={}){

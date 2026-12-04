@@ -9,6 +9,11 @@ import {createCatalog} from '../public/catalog.mjs';
 import {createBasisSnapshot} from '../public/task-basis.mjs';
 
 const url=new URL('../server/ai-service.mjs',import.meta.url);
+test('01139 certificate failures retain actionable diagnosis and stop batch dispatch without futile retries',async t=>{
+ const f=await setup(t,{inspect:async()=>{throw Object.assign(Error('secret URL must never escape'),{code:'TLS_UNTRUSTED'});},count:2,serviceOptions:{maxAttempts:3,retryDelayMs:0}});
+ await f.ai.start(f.taskId,'synthetic-cert-error',{concurrency:1});await f.ai.waitForIdle();const doc=await f.store.read(),row=doc.state.sessions.find(s=>s.taskId===f.taskId&&s.aiExecution?.status==='failed');
+ assert.equal(f.calls,1);assert.equal(row.aiExecution.errorCode,'tls_untrusted');assert.match(row.aiExecution.error,/证书/);assert.doesNotMatch(row.aiExecution.error,/secret URL/);
+});
 async function setup(t,{inspect,count=2,sessionOverrides={},serviceOptions={}}={}){
   assert.ok(existsSync(url),'缺少真实AI任务服务');const {createAiService}=await import(url);
   const base='D:/Codex project/outputs/service-quality-ark-integration-20261029/';

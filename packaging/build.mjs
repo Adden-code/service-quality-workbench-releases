@@ -14,6 +14,7 @@ payloadFiles.push('server/workspace-usage.mjs','server/workspace-archive.mjs','s
 payloadFiles.push('server/workspace-transport.mjs','server/bounded-job-scheduler.mjs','server/startup-builtin-upgrade.mjs','server/delivery-progress.mjs','server/desktop-activity.mjs');
 payloadFiles.push('server/startup-maintenance.mjs');
 payloadFiles.push('server/legacy-confirmation-migration.mjs');
+payloadFiles.push('server/workspace-integrity.mjs','server/workspace-mutation-validation.mjs','server/execution-transport.mjs','server/model-network-errors.mjs');
 payloadFiles.push('server/excellent-case-library.mjs');
 payloadFiles.push('server/native-language-materials.mjs','server/workspace-language-service.mjs','server/native-language-execution.mjs');
 payloadFiles.push('server/native-route-stage.mjs','server/native-pilot-materials.mjs','server/model-bootstrap.mjs');

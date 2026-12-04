@@ -4,6 +4,8 @@ import {isBusinessEcommerceBasis,replyStructureFacts} from '../public/ecommerce-
 import {hasTargetCalibrationPolicy} from '../public/ecommerce-semantic-policy.mjs';
 import {ecommerceSemanticPolicy,ecommerceSemanticFacts,ecommerceSemanticGuidance,ecommerceTargetPolicy,ecommerceTargetGuidance,EC_SEMANTIC_POLICY_VERSION} from './ecommerce-semantic-prompt.mjs';
 import {modelConfigSnapshot} from './model-config.mjs';
+import {classifyModelNetworkError} from './model-network-errors.mjs';
+import {TRANSPORT_ERRORS} from '../public/model-transport-locale.mjs';
 import {prepareRulePrompt,parseRuleCandidates,RulePreparationError,RULE_PREPARATION_PROMPT_VERSION} from './rule-preparation.mjs';
 import {validateDuplicateGroups} from './ecommerce-engine.mjs';
 import {validateEcommerceSource} from '../public/ecommerce-schema.mjs';
@@ -142,6 +144,7 @@ function parseResults(content,expected) {
   return output;
 }
 function httpError(status) {
+  if(status===407)return new ArkError('PROXY_AUTHENTICATION',TRANSPORT_ERRORS.PROXY_AUTHENTICATION[0],status);
   if(status===401)return new ArkError('AUTHENTICATION','模型服务认证失败，请检查 API Key。',status);
   if(status===403)return new ArkError('PERMISSION','API Key 无权访问所选模型，请检查 Agent Plan 模型权限。',status);
   if(status===408||status===504)return new ArkError('TIMEOUT','模型服务请求超时，请稍后重试。',status);
@@ -233,6 +236,8 @@ export function createArkClient({fetchImpl=fetch,timeoutMs=240000,maxResponseByt
         error.transportRetriesExhausted=true;error.traceOutput={...error.traceOutput,transportRetry:transportRetry(true)};
       }else if(transportAttempts.length)error.traceOutput={...error.traceOutput,transportRetry:transportRetry()};
       if(error instanceof ArkError)throw error;
+      const network=classifyModelNetworkError(error);
+      if(network){const failure=new ArkError(network.code,network.message,network.status);failure.traceOutput={network:{code:network.code,reasonCode:network.reasonCode}};throw failure;}
       fail('NETWORK','无法连接模型服务，请检查网络后重试。',502);
     }finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',onAbort);controller.signal.removeEventListener('abort',rejectAbort);}
     }

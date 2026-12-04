@@ -35,7 +35,8 @@ async function fixture(t,env={}){
   for(const target of [layout.nodeExe,layout.javaExe,layout.jarPath,layout.runtimeScript,layout.launchScript,layout.serverModule,path.join(layout.publicDir,'index.html')]){await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,'fixture');}
   for(const relative of ['bin/server/jvm.dll','bin/jli.dll','bin/java.dll','bin/zip.dll','bin/verify.dll','bin/vcruntime140.dll','bin/vcruntime140_1.dll','lib/modules','conf/security/java.security']){const target=path.join(rootDir,'runtime/java',relative);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,'fixture');}
   const appPort=await unusedPort();let workerPort=await unusedPort();while(workerPort===appPort)workerPort=await unusedPort();
-  const config=getConfig({rootDir,env:{LOCALAPPDATA:path.join(temporary,'local data'),DEMO_PORT:String(appPort),WORKBENCH_WORKER_PORT:String(workerPort),...env}});
+  // This suite exercises the retained Java lifecycle; native lifecycle has its own tests.
+  const config=getConfig({rootDir,env:{QA_AI_ENGINE:'spring-ai',LOCALAPPDATA:path.join(temporary,'local data'),DEMO_PORT:String(appPort),WORKBENCH_WORKER_PORT:String(workerPort),...env}});
   return {rootDir,config,temporary};
 }
 const workerScript=`const http=require('http');const token=process.env.WORKBENCH_BRIDGE_TOKEN;const s=http.createServer((req,res)=>{if(req.url!=='/internal/health'||req.headers['x-bridge-token']!==token){res.writeHead(401);res.end();return;}res.setHeader('Content-Type','application/json');res.end(JSON.stringify({status:'ok',engine:'spring-ai'}));});s.listen(Number(process.env.WORKBENCH_WORKER_PORT),'127.0.0.1');process.once('SIGTERM',()=>s.close(()=>process.exit(0)));`;

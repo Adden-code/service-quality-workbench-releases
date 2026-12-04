@@ -9,6 +9,11 @@ import {spawn} from 'node:child_process';
 import {createWorkbenchServer} from '../server.mjs';
 
 const base=path.resolve('D:/Codex project/outputs/service-workflow-20261030');
+test('01139 workflow diagnostics retain safe TLS reason without raw provider details',async t=>{
+ const {store}=await fixture(t);await store.begin({id:'tls-trace',taskId:'SYNTHETIC',engine:'native-node',kind:'ecommerce'});
+ await assert.rejects(store.step('tls-trace','model',{},async()=>{throw Object.assign(Error('private certificate and URL'),{code:'TLS_EXPIRED'});}));
+ const run=await store.read('tls-trace'),node=run.nodes.find(n=>n.id==='model');assert.equal(node.error.code,'tls_expired');assert.match(node.error.reason,/证书/);assert.doesNotMatch(JSON.stringify(run),/private certificate/);
+});
 async function fixture(t,options={}){
   await fs.mkdir(base,{recursive:true});const dataDir=await fs.mkdtemp(path.join(base,'trace-test-'));
   const stores=[];

@@ -5,12 +5,13 @@ import {readFileSync} from 'node:fs';
 import {submitModelSettings} from '../public/model-settings.mjs';
 import * as modelUi from '../public/model-ui.mjs';
 import {taskStartSettings} from '../public/task-workbench.mjs';
+import {isDefaultEffectivePolicy} from '../public/ai-triage.mjs';
 
 const source=readFileSync(new URL('../public/app.mjs',import.meta.url),'utf8');
 const actionBody=source.slice(source.indexOf('async function modelAction(action){'),source.indexOf('function scheduleWorkspacePoll(){'));
 assert.ok(actionBody.includes('submitModelSettings')&&actionBody.includes('async function runAiTask('));
 const factory=new Function('env','submitModelSettings','modelConnectionBadge','taskStartSettings',`
-  let {dialog,ui,document,workspace,uiT,uiError,lockSaving,renderDialog,openModelSettings,crypto,state,adoptWorkspace,render,toast,reasonTranslations}=env;
+  let {dialog,ui,document,workspace,uiT,uiError,lockSaving,renderDialog,openModelSettings,crypto,state,adoptWorkspace,render,toast,reasonTranslations,isDefaultEffectivePolicy}=env;
   ${actionBody}
   return{modelAction,runAiTask,getDialog:()=>dialog,replaceDialog:value=>{dialog=value;}};
 `);
@@ -41,7 +42,7 @@ function harness({input=values(),initial=config(),testModel,readModelConfig,save
     async saveModelConfig(changes){return saveModelConfig?saveModelConfig(changes):{...initial,...changes,connectionTested:false,connectionTestedAt:null};},
     async startAI(){starts++;return{};},
   };
-  api=factory({reasonTranslations:{configurationRecovered(){recoveries++;}},dialog:owner,ui,document:{getElementById:id=>nodes.get(id)||null},workspace,uiT:text=>text,uiError:error=>error?.message||String(error),lockSaving:value=>{locked=value;},renderDialog,openModelSettings:async()=>{opens++;},crypto:{randomUUID:()=> 'controlled-run'},state:{tasks:[{id:'task'}]},adoptWorkspace(){},render(){},toast(){}},submitModelSettings,modelUi.modelConnectionBadge,taskStartSettings);
+  api=factory({isDefaultEffectivePolicy,reasonTranslations:{configurationRecovered(){recoveries++;}},dialog:owner,ui,document:{getElementById:id=>nodes.get(id)||null},workspace,uiT:text=>text,uiError:error=>error?.message||String(error),lockSaving:value=>{locked=value;},renderDialog,openModelSettings:async()=>{opens++;},crypto:{randomUUID:()=> 'controlled-run'},state:{tasks:[{id:'task'}]},adoptWorkspace(){},render(){},toast(){}},submitModelSettings,modelUi.modelConnectionBadge,taskStartSettings);
   return{api,owner,ui,nodes,renderDialog,inputValues:()=>Object.fromEntries(Object.entries(ids).map(([key,id])=>[key,nodes.get(id)?.value])),get visibleStatus(){return nodes.get('model-connection-status')?.innerHTML||html;},get html(){return html;},get renders(){return renders;},get tests(){return tests;},get reads(){return reads;},get starts(){return starts;},get opens(){return opens;},get recoveries(){return recoveries;},get locked(){return locked;}};
 }
 

@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_MESSAGES,MODEL_NETWORK_STOP_CODES,MODEL_NETWORK_RETRY_CODES} from './model-network-errors.mjs';
 import {activeDesktopJobCount} from './desktop-activity.mjs';
 import {deliveryUnitProgress,projectIncompleteDelivery,adoptIncompleteDelivery} from './delivery-progress.mjs';
 import {createJobScheduler,validJobConcurrency,serialOperations} from './bounded-job-scheduler.mjs';
@@ -5,7 +6,7 @@ import {validatePartialReportResult} from './report-enrichment.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createTranslationJobStore,translationStorageError} from './translation-job-store.mjs';
 import {TranslationJobError,translationJobId,translationSource,freezeTranslationSource,translationHash} from './translation-source.mjs';
-import {modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
+import {modelConfigSnapshot,modelConfigFingerprint,requireTestedExecutionConnection} from './model-config.mjs';
 import {prepareReportEnrichment,parseReportEnrichment,REPORT_ENRICHMENT_PROMPT_VERSION,REPORT_TRANSLATION_PROMPT_VERSION} from './report-enrichment.mjs';
 import {plausibleEnglishTranslation,languageNeutralLiteral,verifiedEnglishProse} from '../public/translation-language.mjs';
 
@@ -14,9 +15,9 @@ export const CONTENT_TRANSLATION_PROMPT_VERSION=`content-translation-v2:${REPORT
 // use the stricter translation contract. Text, segment and unit IDs are stable.
 export const CONTENT_TRANSLATION_CACHE_VERSION=`content-translation-cache-v3:${REPORT_TRANSLATION_PROMPT_VERSION}`;
 const copy=value=>structuredClone(value),now=()=>new Date().toISOString();
-const retryable=new Set(['invalid_output','timeout','network','rate_limit','provider_unavailable','provider_error']);
-const fatal=new Set(['authentication','permission','request_rejected','not_configured']);
-const messages={invalid_output:'翻译结果的结构、语种或完整性校验失败。',timeout:'翻译模型调用超时。',network:'翻译模型连接失败。',rate_limit:'翻译模型服务限流。',provider_unavailable:'翻译模型暂不可用。',provider_error:'翻译模型生成失败。',authentication:'翻译模型鉴权失败，已停止后续调用。',permission:'翻译模型权限不足，已停止后续调用。',request_rejected:'翻译请求被模型服务拒绝，已停止后续调用。',not_configured:'尚未配置翻译模型，原文已保留。',interrupted:'翻译中断，已完成内容已保留。',output_truncated:'翻译输出被截断，未采用不完整内容。',input_too_large:'翻译输入超过模型预算，原文未截断。'};
+const retryable=new Set([...MODEL_NETWORK_RETRY_CODES,'invalid_output','timeout','network','rate_limit','provider_unavailable','provider_error']);
+const fatal=new Set([...MODEL_NETWORK_STOP_CODES,'authentication','permission','request_rejected','not_configured']);
+const messages={...MODEL_NETWORK_MESSAGES,invalid_output:'翻译结果的结构、语种或完整性校验失败。',timeout:'翻译模型调用超时。',network:'翻译模型连接失败。',rate_limit:'翻译模型服务限流。',provider_unavailable:'翻译模型暂不可用。',provider_error:'翻译模型生成失败。',authentication:'翻译模型鉴权失败，已停止后续调用。',permission:'翻译模型权限不足，已停止后续调用。',request_rejected:'翻译请求被模型服务拒绝，已停止后续调用。',not_configured:'尚未配置翻译模型，原文已保留。',interrupted:'翻译中断，已完成内容已保留。',output_truncated:'翻译输出被截断，未采用不完整内容。',input_too_large:'翻译输入超过模型预算，原文未截断。'};
 function failure(error){const code=String(error?.code||'provider_error').toLowerCase();return{errorCode:Object.hasOwn(messages,code)?code:'provider_error',error:messages[code]||messages.provider_error};}
 const storageError=error=>error?.code==='TRANSLATION_STORAGE'||String(error?.code||'').startsWith('trace_');
 function splitText(text){
@@ -59,7 +60,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
  const persist=async job=>{job.updatedAt=now();await files.save(job);};
  const find=id=>{const job=jobs.get(translationJobId(id));if(!job)throw new TranslationJobError('翻译任务不存在。',404);return job;};
  async function snapshotOf(job){if(!snapshots.has(job.id)){const value=await files.snapshot(job.id);if(translationHash(value)!==job.sourceFingerprint)throw translationStorageError();snapshots.set(job.id,value);}return snapshots.get(job.id);}
- function savedConfig(job){const current=modelConfig.getPrivate();if(modelConfigFingerprint(current)!==job.modelConfigFingerprint)throw new TranslationJobError('翻译任务的模型设置已变化，请恢复原设置后继续，或新建翻译任务。',409);return{...copy(job.modelConfig),configured:current.configured,apiKey:job.modelConfig.authMode==='none'?null:current.apiKey};}
+ function savedConfig(job){const current=modelConfig.getPrivate();if(modelConfigFingerprint(current)!==job.modelConfigFingerprint)throw new TranslationJobError('翻译任务的模型设置已变化，请恢复原设置后继续，或新建翻译任务。',409);requireTestedExecutionConnection(current);return{...copy(job.modelConfig),configured:current.configured,apiKey:job.modelConfig.authMode==='none'?null:current.apiKey};}
  async function outputOf(job,unit){const key=job.id+'/'+unit.id;if(outputs.has(key))return outputs.get(key);const saved=await files.result(job.id,unit.id);if(!saved||saved.sha256!==unit.resultSha256)throw translationStorageError();outputs.set(key,saved.value);return saved.value;}
  const unitInput=(job,unit,prepared)=>({targetLang:job.targetLang,items:unit.itemIds.map(id=>({id,text:prepared.segments.get(id)?.text}))});
  function rejectSavedOutput(unit){delete unit.notApplicable;unit.status='failed';unit.errorCode='invalid_output';unit.error='已保存译文未通过英文语种校验，请重试缺失项。';}
@@ -171,6 +172,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
    const id=translationJobId(input.jobId),source=translationSource(input.source),{snapshot,sourceFingerprint}=await freezeTranslationSource({source,store,reportJobs,collectReportFields,adminDrafts});if(closing)throw new TranslationJobError('服务正在关闭，无法创建翻译任务。',503);
    const config=modelConfig.getPrivate(),model=modelConfigSnapshot(config),fingerprint=modelConfigFingerprint(model);
    if(jobs.has(id)){const old=find(id);if(old.sourceFingerprint!==sourceFingerprint||old.targetLang!==input.targetLang||old.modelConfigFingerprint!==fingerprint)throw new TranslationJobError('相同翻译任务标识对应不同来源、语种或模型设置，不能覆盖。',409);return summary(await visibleJob(old));}
+   requireTestedExecutionConnection(config);
    const createdAt=now(),job={schemaVersion:1,id,status:'running',source,concurrency:input.concurrency??concurrency,targetLang:input.targetLang,sourceFingerprint,createdAt,updatedAt:createdAt,modelConfig:model,modelConfigFingerprint:fingerprint,promptVersion:CONTENT_TRANSLATION_PROMPT_VERSION,units:plan(snapshot,input.targetLang,fingerprint).units,traceRunIds:[],round:1,resumeCount:0};
    await files.create(job,snapshot);jobs.set(id,job);snapshots.set(id,snapshot);if(closing){job.status='paused';job.stopReason='interrupted';await persist(job);}else kick();return summary(job);
   });},

@@ -10,6 +10,28 @@ import {REPORT_CLUSTER_POLICY} from '../public/report-issue-clusters.mjs';
 import {buildBusinessReportHtml} from '../public/business-report.mjs';
 
 const base='D:/Codex project/outputs/service-business-delivery-20261104/jobs-tests';
+test('01139 new report cannot bypass the current transport connection test',async t=>{
+ const f=await fixture(t);f.setConfig({connectionTested:false,executionTransport:{engine:'native-node',contractVersion:'chat-completions-v1'}});
+ await assert.rejects(f.service.create({jobId:'untested-report',taskId:f.taskId}),error=>error.code==='CONNECTION_REQUIRED');assert.equal(f.calls.length,0);assert.deepEqual(await f.service.list(),[]);
+});
+test('01139 a changed tested transport can create a new delivery without deduplicating into an unusable old run',async t=>{
+ const f=await fixture(t,{hook:()=>{throw Object.assign(Error('synthetic'),{code:'AUTHENTICATION'});}});
+ f.setConfig({connectionTested:true,executionTransport:{engine:'spring-ai',contractVersion:'chat-completions-v1'}});await f.service.create({jobId:'old-spring-report',taskId:f.taskId});await f.service.waitForIdle();const old=await f.service.get('old-spring-report');
+ f.setConfig({executionTransport:{engine:'native-node',contractVersion:'chat-completions-v1'}});const created=await f.service.create({jobId:'new-native-report',taskId:f.taskId});assert.equal(created.id,'new-native-report');assert.notEqual(created.reused,true);await f.service.waitForIdle();assert.deepEqual(await f.service.get('old-spring-report'),old);assert.equal(f.calls.length,2);
+ const reused=await f.service.create({jobId:'duplicate-native-report',taskId:f.taskId});assert.equal(reused.id,'new-native-report');assert.equal(reused.reused,true);assert.equal(f.calls.length,2);
+});
+test('01139 saved report retry requires the same transport and a tested connection, while viewing stays available',async t=>{
+ const f=await fixture(t,{hook:()=>{throw Object.assign(Error('synthetic'),{code:'AUTHENTICATION'});}});
+ f.setConfig({connectionTested:true,executionTransport:{engine:'spring-ai',contractVersion:'chat-completions-v1'}});
+ await f.service.create({jobId:'transport-frozen',taskId:f.taskId});await f.service.waitForIdle();const calls=f.calls.length,original=await f.service.get('transport-frozen');
+ f.setConfig({executionTransport:{engine:'native-node',contractVersion:'chat-completions-v1'}});await f.restart();
+ await assert.rejects(f.service.retry('transport-frozen'),/连接方式|transport/i);assert.equal(f.calls.length,calls);assert.deepEqual(await f.service.get('transport-frozen'),original);
+ f.setConfig({executionTransport:{engine:'spring-ai',contractVersion:'chat-completions-v1'},connectionTested:false});await assert.rejects(f.service.retry('transport-frozen'),/测试|test/i);
+});
+test('01139 report failures preserve proxy authentication guidance and stop dispatch',async t=>{
+ const f=await fixture(t,{hook:()=>{throw Object.assign(Error('synthetic private proxy URL'),{code:'PROXY_AUTHENTICATION'});}});await f.service.create({jobId:'proxy-rejected',taskId:f.taskId});await f.service.waitForIdle();const result=await f.service.getResult('proxy-rejected');
+ assert.equal(f.calls.length,1);assert.equal(result.job.stopReason,'proxy_authentication');assert.ok(result.job.nodes.some(n=>n.errorCode==='proxy_authentication'));assert.doesNotMatch(JSON.stringify(result.job),/private proxy URL/);
+});
 test('01120 new reports freeze the cluster version, preserve raw labels and union members across restart',async t=>{
  const f=await fixture(t,{hook:({kind,input})=>kind==='issueClusters'?{clusters:input.records.map((r,i)=>({label:i%2?'单词拼写错误':'拼写错误',summary:`原始概括${i}`,memberIds:[r.id],action:`原始动作${i}`}))}:answer(kind,input)}),state=inputState();
  state.sessions[1].aiResults.find(r=>r.ruleId==='EC-TEXT').verdict='不符合';f.setState(state);

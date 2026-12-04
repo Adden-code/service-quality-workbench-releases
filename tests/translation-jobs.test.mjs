@@ -6,6 +6,18 @@ import path from 'node:path';
 const base='D:/Codex project/outputs/service-english-20261105/translation/tests';
 const copy=value=>structuredClone(value);
 const source={kind:'session',taskId:'TASK-1',sessionId:'S-1'};
+test('01139 translation creation and retry require a tested current transport, including trust-only changes',async t=>{
+ const f=await fixture(t,{hook:()=>{throw Object.assign(Error('synthetic'),{code:'TLS_HOSTNAME'});}});f.setConfig({connectionTested:false,executionTransport:{engine:'native-node',contractVersion:'chat-completions-v1'}});
+ await assert.rejects(f.service.create({jobId:'untested-translation',source,targetLang:'en'}),error=>error.code==='CONNECTION_REQUIRED');assert.equal(f.calls.length,0);
+ f.setConfig({connectionTested:true});await f.service.create({jobId:'untested-translation',source,targetLang:'en'});await f.service.waitForIdle();const calls=f.calls.length;
+ f.setConfig({connectionTested:false});await assert.rejects(f.service.retry('untested-translation'),error=>error.code==='CONNECTION_REQUIRED');
+ await f.service.close();const file=path.join(f.dir,'content-translations','untested-translation','job.json'),saved=JSON.parse(await fs.readFile(file,'utf8'));saved.status='paused';await fs.writeFile(file,JSON.stringify(saved));await f.restart();
+ await assert.rejects(f.service.resume('untested-translation'),error=>error.code==='CONNECTION_REQUIRED');assert.equal(f.calls.length,calls);assert.ok(await f.service.getResult('untested-translation'));
+});
+test('01139 translation retains certificate guidance and stops without retry storms',async t=>{
+ const f=await fixture(t,{hook:()=>{throw Object.assign(Error('synthetic secret details'),{code:'TLS_HOSTNAME'});}});await f.service.create({jobId:'tls-failure',source,targetLang:'en'});await f.service.waitForIdle();const job=await f.service.get('tls-failure');
+ assert.equal(f.calls.length,1);assert.equal(job.stopReason,'tls_hostname');assert.ok(job.nodes.some(n=>n.errorCode==='tls_hostname'));assert.doesNotMatch(JSON.stringify(job),/secret details/);
+});
 function document(){
  const rule={id:'R-1',version:'V1.0',title:'服务礼貌',category:'服务',scope:'咨询',changeNote:'本版补充服务用语',passCriteria:'尊重用户',failCriteria:'侮辱用户',exceptionCriteria:'无例外',policyIds:['P-1'],apiKey:'DO_NOT_COLLECT'};
  const policy={id:'P-1',version:'V1.0',title:'服务政策',category:'服务',scope:'咨询',changeNote:'本版政策补充',sections:[{id:'p1',title:'用语',text:'不得侮辱用户'}]};

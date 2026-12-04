@@ -8,6 +8,7 @@ import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {productVersion} from './version.mjs';
 import {javaCoreFiles,boundedOutput,saveStartupFailure,startupErrorDetails} from './startup-diagnostics.mjs';
+import {resolveExecutionEngine,EXECUTION_ENGINES} from '../server/execution-transport.mjs';
 
 const bundleRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // WHATWG Fetch bad ports >=1024, verified against the bundled Node 24 Undici constants.
@@ -66,7 +67,8 @@ export function getConfig({rootDir=bundleRoot,env=process.env}={}){
   const rawTimeout=env.PORTABLE_STARTUP_TIMEOUT_MS??'90000';
   if(!/^\d+$/.test(rawTimeout)||Number(rawTimeout)<1000||Number(rawTimeout)>180000)throw error('INVALID_TIMEOUT','启动等待时间须为1000至180000毫秒。');
   const installationIndexDir=path.resolve(env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'MSSQualityWorkbench','instances');
-  return {...layout,dataDir,installationIndexDir,workspaceBindingsDir:path.join(path.dirname(installationIndexDir),'workspace-bindings'),appPort,workerPort,instanceFile:path.join(dataDir,'.portable-instance.json'),lockFile:path.join(dataDir,'.portable-instance.lock'),logsDir:path.join(dataDir,'logs'),startupTimeoutMs:Number(rawTimeout)};
+  const executionEngine=resolveExecutionEngine({dataDir,env});
+  return {...layout,dataDir,executionEngine,installationIndexDir,workspaceBindingsDir:path.join(path.dirname(installationIndexDir),'workspace-bindings'),appPort,workerPort,instanceFile:path.join(dataDir,'.portable-instance.json'),lockFile:path.join(dataDir,'.portable-instance.lock'),logsDir:path.join(dataDir,'logs'),startupTimeoutMs:Number(rawTimeout)};
 }
 
 async function plainFile(file,{optional=false}={}){
@@ -74,7 +76,7 @@ async function plainFile(file,{optional=false}={}){
   catch(cause){if(optional&&cause.code==='ENOENT')return null;throw cause;}
 }
 export async function validateResources(config){
-  const files=[config.nodeExe,config.jarPath,config.runtimeScript,config.launchScript,config.serverModule,path.join(config.publicDir,'index.html'),...javaCoreFiles.map(p=>path.join(config.rootDir,'runtime/java',p))],missingFiles=[];
+  const files=[config.nodeExe,config.runtimeScript,config.launchScript,config.serverModule,path.join(config.publicDir,'index.html'),...(config.executionEngine==='spring-ai'?[config.jarPath,...javaCoreFiles.map(p=>path.join(config.rootDir,'runtime/java',p))]:[])],missingFiles=[];
   for(const file of files){try{const stat=await plainFile(file);if(!stat.size)throw new Error();}catch{missingFiles.push(path.relative(config.rootDir,file).replaceAll('\\','/'));}}
   if(missingFiles.length)throw Object.assign(error('MISSING_DEPENDENCY',`安装不完整，请重新运行安装包即可修复，数据不会丢失。\n缺失或空文件：\n${missingFiles.join('\n')}`),{details:{missingFiles}});
 }
@@ -146,7 +148,7 @@ async function unregisterInstallation(file,instanceId){
 }
 function requestJson(portNumber,route,{token,method='GET',timeout=1200}={}){
   return new Promise((resolve,reject)=>{
-    const req=http.request({hostname:'127.0.0.1',port:portNumber,path:route,method,headers:{...(token?{'X-Portable-Token':token}:{}),Connection:'close'},timeout},res=>{
+    const req=http.request({hostname:'127.0.0.1',port:portNumber,path:route,method,agent:false,headers:{...(token?{'X-Portable-Token':token}:{}),Connection:'close'},timeout},res=>{
       let raw='',size=0;res.on('data',chunk=>{size+=chunk.length;if(size>8192){res.destroy();reject(error('INVALID_CONTROL_REPLY','便携实例响应无效。'));}else raw+=chunk;});
       res.on('error',reject);res.on('end',()=>{try{resolve({status:res.statusCode,value:JSON.parse(raw)});}catch{reject(error('INVALID_CONTROL_REPLY','便携实例响应无效。'));}});
     });req.on('timeout',()=>req.destroy(new Error('timeout')));req.on('error',reject);req.end();
@@ -158,7 +160,7 @@ export function normalizeDesktopActivity(value){
  for(const key of keys)counts[key]=value.counts[key];return{busy:value.busy||value.unknown||Object.values(counts).some(n=>n>0),counts,unknown:value.unknown};
 }
 function publicStatus(record,state,stopFailure,activity){
-  return {version:1,productVersion,instanceId:record.instanceId,pid:record.pid,rootDir:record.rootDir,dataDir:record.dataDir,rootId:record.rootId,appPort:record.appPort,workerPort:record.workerPort,engine:'spring-ai',state,...(['WORKER_CLOSE_FAILED','APP_CLOSE_FAILED'].includes(stopFailure)?{stopFailure}:{}),url:`http://127.0.0.1:${record.appPort}/#tasks`,activity:normalizeDesktopActivity(activity)};
+  return {version:1,productVersion,instanceId:record.instanceId,pid:record.pid,rootDir:record.rootDir,dataDir:record.dataDir,rootId:record.rootId,appPort:record.appPort,workerPort:record.workerPort,engine:record.engine||'spring-ai',state,...(['WORKER_CLOSE_FAILED','APP_CLOSE_FAILED'].includes(stopFailure)?{stopFailure}:{}),url:`http://127.0.0.1:${record.appPort}/#tasks`,activity:normalizeDesktopActivity(activity)};
 }
 async function verifiedRecord(config){
   const id=await identity(config);if(!id)return null;
@@ -169,7 +171,7 @@ async function verifiedRecord(config){
   try{response=await requestJson(record.controlPort,'/status',{token:record.controlToken});}
   catch{throw error('INSTANCE_UNVERIFIED','现有实例进程仍存活但控制身份无法核验；请查看数据目录日志，不会结束未知进程。');}
   const status=response.value;
-  if(response.status!==200||status?.instanceId!==record.instanceId||status.pid!==record.pid||status.rootId!==id.rootId||!samePath(status.rootDir||'',id.rootDir)||!samePath(status.dataDir||'',id.dataDir)||status.engine!=='spring-ai'||!['starting','ready','stopping'].includes(status.state)||status.appPort!==record.appPort||status.workerPort!==record.workerPort)throw error('INSTANCE_IDENTITY','便携控制接口身份不匹配，拒绝复用或停止。');
+  if(response.status!==200||status?.instanceId!==record.instanceId||status.pid!==record.pid||status.rootId!==id.rootId||!samePath(status.rootDir||'',id.rootDir)||!samePath(status.dataDir||'',id.dataDir)||!EXECUTION_ENGINES.includes(status.engine)||status.engine!==(record.engine||'spring-ai')||!['starting','ready','stopping'].includes(status.state)||status.appPort!==record.appPort||status.workerPort!==record.workerPort)throw error('INSTANCE_IDENTITY','便携控制接口身份不匹配，拒绝复用或停止。');
   return {record,status:publicStatus(record,status.state,status.stopFailure,status.activity)};
 }
 export async function queryInstance(config){return (await verifiedRecord(config))?.status||null;}
@@ -273,14 +275,14 @@ async function stopChild(child){
 }
 function healthyWorker(workerPort,bridgeToken){
   return new Promise(resolve=>{
-    const req=http.get({hostname:'127.0.0.1',port:workerPort,path:'/internal/health',headers:{'X-Bridge-Token':bridgeToken,Connection:'close'},timeout:1000},res=>{
+    const req=http.get({hostname:'127.0.0.1',port:workerPort,path:'/internal/health',agent:false,headers:{'X-Bridge-Token':bridgeToken,Connection:'close'},timeout:1000},res=>{
       let raw='';res.on('data',chunk=>{raw+=chunk;if(raw.length>4096)res.destroy();});res.on('error',()=>resolve(false));res.on('end',()=>{try{const value=JSON.parse(raw);resolve(res.statusCode===200&&value.status==='ok'&&value.engine==='spring-ai');}catch{resolve(false);}});
     });req.on('timeout',()=>req.destroy());req.on('error',()=>resolve(false));
   });
 }
 
 export async function startSupervisor(config,{spawnWorker=spawn,createWorkbenchServer,registerSignals=true,env=process.env,appendLog=fs.appendFile}={}){
-  // Dependency injection is only for isolated lifecycle tests; production always uses the packaged Java.
+  // Java is an explicit compatibility path. Direct Node never starts a worker.
   await validateResources(config);
   const id=await identity(config,{create:true}),nonce=randomBytes(16).toString('hex'),bridgeToken=randomBytes(32).toString('hex');
   let lock,record,control,app,child,state='starting',workerExited=false,stopping,ready=false,stopFailure,installationFile,workerFailure,workerClosed;
@@ -317,7 +319,7 @@ export async function startSupervisor(config,{spawnWorker=spawn,createWorkbenchS
     if(registerSignals)for(const signal of ['SIGINT','SIGTERM']){const handler=()=>void stop().catch(()=>{});signalHandlers.set(signal,handler);process.once(signal,handler);}
     const old=await readPrivateJson(config.instanceFile);
     if(old){if(!matchesRecord(old,id)||!isDead(old.pid))throw error('INSTANCE_UNVERIFIED','数据目录存在仍存活或身份未知的实例记录，拒绝覆盖。');await fs.unlink(config.instanceFile);}
-    await assertPortFree(config.appPort);await assertPortFree(config.workerPort);
+    await assertPortFree(config.appPort);if(config.executionEngine==='spring-ai')await assertPortFree(config.workerPort);
     const controlToken=randomBytes(32).toString('hex');
     control=http.createServer((req,res)=>{
       const expected=`127.0.0.1:${control.address()?.port}`,provided=req.headers['x-portable-token'];
@@ -330,8 +332,9 @@ export async function startSupervisor(config,{spawnWorker=spawn,createWorkbenchS
     });control.requestTimeout=3000;control.headersTimeout=3000;
     const controlPort=await listen(control,0);
     control.on('error',()=>{if(registerSignals)process.exitCode=1;void log('CONTROL_ERROR');void stop().catch(()=>{});});
-    record={version:1,...id,instanceId:nonce,pid:process.pid,controlPort,controlToken,appPort:config.appPort,workerPort:config.workerPort,engine:'spring-ai',startedAt:new Date().toISOString()};
+    record={version:1,...id,instanceId:nonce,pid:process.pid,controlPort,controlToken,appPort:config.appPort,workerPort:config.workerPort,engine:config.executionEngine||'native-node',startedAt:new Date().toISOString()};
     await publishRecord(config,record);installationFile=await registerInstallation(config,record);await log('STARTING');
+    if(config.executionEngine==='spring-ai'){
     const childEnv={...env,WORKBENCH_BRIDGE_TOKEN:bridgeToken,WORKBENCH_WORKER_PORT:String(config.workerPort)};
     for(const key of Object.keys(childEnv))if(key.toUpperCase()==='ARK_API_KEY')delete childEnv[key];
     // Only bounded startup output is retained. After readiness, drain and discard
@@ -348,9 +351,10 @@ export async function startSupervisor(config,{spawnWorker=spawn,createWorkbenchS
     while(!(await healthyWorker(config.workerPort,bridgeToken))){if(workerExited||stopping)throw workerFailure||error('START_CANCELLED','启动已取消。');if(Date.now()>=deadline)throw Object.assign(error('WORKER_TIMEOUT','Java执行服务健康检查超时，未启动工作台。'),{details:{stderrTail:stderr.value(),stdoutTail:stdout.value()}});await sleep(100);}
     if(workerExited||stopping)throw error('WORKER_EXIT','Java执行服务在启动时退出。');
     await log('WORKER_HEALTHY');
+    }
     try{
       const create=createWorkbenchServer||(await import('../server.mjs')).createWorkbenchServer;
-      app=await create({dataDir:id.dataDir,storageMode:'sharded',nativeLanguageStage:4,publicDir:config.publicDir,executionEngine:'spring-ai',bridgeToken,workerPort:config.workerPort});
+      app=await create({dataDir:id.dataDir,storageMode:'sharded',nativeLanguageStage:4,publicDir:config.publicDir,executionEngine:config.executionEngine||'native-node',...(config.executionEngine==='spring-ai'?{bridgeToken,workerPort:config.workerPort}:{})});
       if(stopping)throw error('START_CANCELLED','工作台启动已停止。');
       await listen(app,config.appPort);
     }catch(cause){if(cause?.portable)throw cause;throw Object.assign(error(cause?.code==='EADDRINUSE'?'PORT_IN_USE':'APP_START_FAILED',cause?.code==='EADDRINUSE'?`工作台端口${config.appPort}已被占用，启动已回收。`:'工作台启动失败，已回收自有执行服务。'),{cause,details:startupErrorDetails(cause,env)});}

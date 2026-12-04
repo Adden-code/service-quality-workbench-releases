@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_MESSAGES,MODEL_NETWORK_STOP_CODES,MODEL_NETWORK_RETRY_CODES} from './model-network-errors.mjs';
 import {nativeExecutionContext,nativeProgramResults,nativeValidationFeedback} from './native-language-execution.mjs';
 import {nativeEcommerceProgramResults,nativeEcommerceBatchFacts} from './native-ecommerce-execution.mjs';
 import {nativeLanguageIssue} from '../public/native-language-validation.mjs';
@@ -33,10 +34,10 @@ const human=hasHumanDependencyReview;
 const failedRawFallback=s=>isRawTranscriptSession(s)&&s.aiExecution?.status==='failed'&&s.aiResults.length>0&&s.aiResults.every(result=>result.verdict==='无法判定'&&(result.rawValidation?.status==='program-fallback'||s.rawTranscript.timePolicy.mode==='unavailable'&&result.rawValidation?.status==='verified'&&result.rawValidation.reasonCodes?.includes('source_time_unavailable')&&result.confidence===0&&result.evidenceQuotes?.length===0));
 const comparisonPending=s=>s.aiResults?.some(r=>r.comparisonAssessment?.status==='incomplete');
 const eligible=s=>!human(s)&&((!s.aiResults.length||failedRawFallback(s))&&s.aiExecution?.status!=='completed'||comparisonPending(s));
-const messages={capability_executor_missing:'辅助能力执行器缺失，已立即暂停。',capability_failure_rate:'辅助能力最终技术失败率超过配置上限，已暂停。',request_rejected:'模型服务拒绝当前请求，队列已停止派发；请核对模型设置与输入配置后继续。',rate_limit:'模型额度或请求频率受限，请稍后重试。',authentication:'模型密钥鉴权失败，请检查模型设置。',permission:'模型权限不足，请检查模型设置。',timeout:'模型响应超时，可继续其他行或重试本行。',invalid_output:'模型结果不完整或依据无效，本行未保存质检结论。',empty_response:'模型连续返回空响应或极短响应，传输重试已用尽，本行未保存质检结论。',output_truncated:'模型输出长度不足，本行未保存AI结论。',input_too_large:'本行或依据超出模型输入上限，未截断原文。',network:'无法连接模型服务，请检查网络后重试。',provider_unavailable:'模型服务暂时不可用，请稍后重试。',interrupted:'服务已停止，可继续未完成的队列。',dependency_incomplete:'本行语义结果已缓存，等待完整业务批次相似比较完成。'};
+const messages={...MODEL_NETWORK_MESSAGES,capability_executor_missing:'辅助能力执行器缺失，已立即暂停。',capability_failure_rate:'辅助能力最终技术失败率超过配置上限，已暂停。',request_rejected:'模型服务拒绝当前请求，队列已停止派发；请核对模型设置与输入配置后继续。',rate_limit:'模型额度或请求频率受限，请稍后重试。',authentication:'模型密钥鉴权失败，请检查模型设置。',permission:'模型权限不足，请检查模型设置。',timeout:'模型响应超时，可继续其他行或重试本行。',invalid_output:'模型结果不完整或依据无效，本行未保存质检结论。',empty_response:'模型连续返回空响应或极短响应，传输重试已用尽，本行未保存质检结论。',output_truncated:'模型输出长度不足，本行未保存AI结论。',input_too_large:'本行或依据超出模型输入上限，未截断原文。',network:'无法连接模型服务，请检查网络后重试。',provider_unavailable:'模型服务暂时不可用，请稍后重试。',interrupted:'服务已停止，可继续未完成的队列。',dependency_incomplete:'本行语义结果已缓存，等待完整业务批次相似比较完成。'};
 function safeFailure(error,interrupted=false){const normalized=String(error?.code||'').toLowerCase(),errorCode=interrupted?'interrupted':Object.hasOwn(messages,normalized)?normalized:'provider_error';return{errorCode,error:messages[errorCode]||'模型执行失败，本行未形成质检结论。'};}
-const stopsQueue=code=>['authentication','permission','request_rejected','capability_executor_missing'].includes(code);
-const retryable=code=>['rate_limit','timeout','network','provider_unavailable','provider_error','invalid_output'].includes(code);
+const stopsQueue=code=>[...MODEL_NETWORK_STOP_CODES,'authentication','permission','request_rejected','capability_executor_missing'].includes(code);
+const retryable=code=>[...MODEL_NETWORK_RETRY_CODES,'rate_limit','timeout','network','provider_unavailable','provider_error','invalid_output'].includes(code);
 function requestConfig(current,snapshot=modelConfigSnapshot(current)){
  if(!current||current.configured===false||(snapshot.authMode==='bearer'&&!current.apiKey))throw new WorkspaceError('请先在模型设置中完成连接配置；Bearer认证需要保存密钥。');
  if(current.connectionTested!==true)throw new WorkspaceError('请先在模型设置中成功测试当前连接，再开始或继续AI质检。',409);

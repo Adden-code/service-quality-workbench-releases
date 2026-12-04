@@ -116,10 +116,11 @@ test('an admitted incomplete source body blocks backup before any source write s
 
 test('background translation blocks backup after its HTTP request ends and through a soft pause',async t=>{
  let enter,release;const entered=new Promise(resolve=>enter=resolve),gate=new Promise(resolve=>release=resolve);
- const arkClient={engine:'synthetic',async enrichBusinessReport({input}){enter();await gate;return{items:input.items.map(item=>({id:item.id,translation:'Synthetic translation '+item.id,isTargetLanguage:false,detectedLanguage:'zh'}))};}};
+ const arkClient={engine:'synthetic',async test(){return{ok:true};},async enrichBusinessReport({input}){enter();await gate;return{items:input.items.map(item=>({id:item.id,translation:'Synthetic translation '+item.id,isTargetLanguage:false,detectedLanguage:'zh'}))};}};
  const f=await fixture(t,{arkClient});
  try{
   assert.equal((await jsonRequest(f,'/api/model/config',{baseUrl:'http://127.0.0.1:1/v1',model:'synthetic-translation',authMode:'none'},'PUT')).status,200);
+  assert.equal((await jsonRequest(f,'/api/model/test',{})).status,200);
   const created=await jsonRequest(f,'/api/translation-jobs',{jobId:'backup-active-translation',source:{kind:'task',taskId:f.taskId},targetLang:'en'});assert.equal(created.status,202,JSON.stringify(created.value));await entered;
   assert.equal((await jsonRequest(f,'/api/workspace-backup/export')).status,409);
   const paused=await jsonRequest(f,'/api/translation-jobs/backup-active-translation/pause');assert.equal(paused.status,200);assert.equal(paused.value.job.status,'paused');

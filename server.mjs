@@ -17,8 +17,10 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {createWorkspaceStore,MAX_SOURCE_BYTES} from './server/workspace-store.mjs';
 import {WorkspaceError} from './server/workspace-validation.mjs';
-import {createModelConfig,MODEL_CONFIG_FIELDS,modelConfigSnapshot,modelConfigFingerprint} from './server/model-config.mjs';
+import {createModelConfig,MODEL_CONFIG_FIELDS,MODEL_SNAPSHOT_FIELDS,modelConfigSnapshot,modelConfigFingerprint,requireTestedExecutionConnection} from './server/model-config.mjs';
 import {createArkClient} from './server/ark-client.mjs';
+import {resolveExecutionEngine,createExecutionPreference,executionTransport,networkTrustBinding} from './server/execution-transport.mjs';
+import {historicalReadOnlyTask} from './public/historical-readonly.mjs';
 import {createAiService} from './server/ai-service.mjs';
 import {createWorkflowTraceStore} from './server/workflow-traces.mjs';
 import {createSpringAiFetch} from './server/spring-ai-bridge.mjs';
@@ -52,10 +54,13 @@ async function body(req,max){
   for await(const chunk of req){size+=chunk.length;if(size>max)throw new WorkspaceError('请求内容超过大小限制。',413);parts.push(chunk);}
   return Buffer.concat(parts,size);
 }
-export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||path.join(project,'data'),publicDir=path.join(project,'public'),maxBodyBytes=32*1024*1024,fsOps,modelConfig,arkClient,catalogSeed=()=>loadBundledCatalogSeed(path.join(project,'resources')),sceneSeed=()=>loadBundledSceneSeed(path.join(project,'resources')),executionEngine=process.env.QA_AI_ENGINE||'native-node',bridgeToken=process.env.WORKBENCH_BRIDGE_TOKEN,workerPort=process.env.WORKBENCH_WORKER_PORT||4192,storageMode='single',automaticBuiltinUpgrade=true,nativeLanguageStage=Number(process.env.WORKBENCH_NATIVE_LANGUAGE_STAGE||0)}={}){
+export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||path.join(project,'data'),publicDir=path.join(project,'public'),maxBodyBytes=32*1024*1024,fsOps,modelConfig,arkClient,catalogSeed=()=>loadBundledCatalogSeed(path.join(project,'resources')),sceneSeed=()=>loadBundledSceneSeed(path.join(project,'resources')),executionEngine,bridgeToken=process.env.WORKBENCH_BRIDGE_TOKEN,workerPort=process.env.WORKBENCH_WORKER_PORT||4192,storageMode='single',automaticBuiltinUpgrade=true,nativeLanguageStage=Number(process.env.WORKBENCH_NATIVE_LANGUAGE_STAGE||0)}={}){
   if(![0,1,2,3,4].includes(nativeLanguageStage))throw new WorkspaceError('Unsupported native language implementation stage.');
+  executionEngine=resolveExecutionEngine({dataDir,explicit:executionEngine});
   if(!['native-node','spring-ai'].includes(executionEngine))throw new WorkspaceError('不支持的模型执行引擎。');
   const client=arkClient||createArkClient(executionEngine==='spring-ai'?{fetchImpl:createSpringAiFetch({bridgeToken,workerPort})}:{});
+  const activeEngine=['native-node','spring-ai'].includes(client.engine)?client.engine:executionEngine;
+  const executionPreference=await createExecutionPreference({dataDir,activeEngine});
   const transport=createWorkspaceTransport();
   const root=path.resolve(publicDir),resolvedData=path.resolve(dataDir);
   const guardedRoot=process.platform==='win32'?root.toLowerCase():root,guardedData=process.platform==='win32'?resolvedData.toLowerCase():resolvedData;
@@ -82,9 +87,9 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         await autoActivateNativePilotMaterials(store,nativePilotBundle);
       }
       if(nativeLanguageStage<2&&workspaceLanguage(store.transportSnapshot().state)?.mode==='native-v1'&&store.transportSnapshot().state.tasks.length)languageError('NATIVE_LANGUAGE_STAGE_PENDING','This stage 1 build cannot execute native tasks from a later-stage workspace. Restore its pre-upgrade backup or use the matching later build.');
-      if(nativeLanguageStage>=2)for(const task of store.transportSnapshot().state?.tasks||[])if(task.executionSnapshot?.languageExecution)await store.readNativeMaterial(task);
+      if(nativeLanguageStage>=2)for(const task of store.transportSnapshot().state?.tasks||[])if(task.executionSnapshot?.languageExecution&&!historicalReadOnlyTask(store.historicalReadOnlyMetadata(),task))await store.readNativeMaterial(task);
       excellentCaseLibrary=await createExcellentCaseLibrary({dataDir:resolvedData});
-      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData,initialDefaults:factoryModelDefaults,bootstrapFile:path.join(project,'resources/model-bootstrap.internal.json')});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,excellentCaseLibrary});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
+      importDrafts=await createImportDraftStore({dataDir:resolvedData,workspaceStore:store});config=modelConfig||await createModelConfig({dataDir:resolvedData,initialDefaults:factoryModelDefaults,bootstrapFile:path.join(project,'resources/model-bootstrap.internal.json'),executionTransport:executionTransport(activeEngine),networkBinding:networkTrustBinding({engine:activeEngine})});ai=await createAiService({store,modelConfig:config,client,traceStore:traces});reportJobs=await createReportJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,excellentCaseLibrary});adminDrafts=await createAdminDraftStore({dataDir:resolvedData});translationJobs=await createTranslationJobs({maxAttempts:3,dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces,reportJobs,adminDrafts});rawStructureJobs=await createRawStructureJobs({dataDir:resolvedData,store,modelConfig:config,client,traceStore:traces});
     }
     catch(error){error.path??=openingPath;await closeServices();throw error;}
   }
@@ -106,7 +111,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
       res.workspaceEnvelope=async value=>{
         if(!value||!(value.patch||value.unchanged||typeof value.initialized==='boolean'))return value;
         const {state:ignoredState,catalog:ignoredCatalog,patch:ignoredPatch,baseRevision:ignoredBase,revision:ignoredRevision,initialized:ignoredInit,unchanged:ignoredUnchanged,...extra}=value;
-        const current=store.transportSnapshot(),meta={...extra,token,aiRuntime:ai.runtime(),reviewCommands:true,productVersion:PRODUCT_VERSION,builtinUpgrade,nativeLanguageStage,...(nativeLanguageStage>=4?{nativeLanguageReadiness:await store.nativeReadiness(),nativePilotStatus:store.nativePilotStatus(nativePilotBundle)}:{})};
+        const current=store.transportSnapshot(),meta={...extra,historicalReadOnly:current.historicalReadOnly,token,aiRuntime:ai.runtime(),reviewCommands:true,productVersion:PRODUCT_VERSION,builtinUpgrade,nativeLanguageStage,...(nativeLanguageStage>=4?{nativeLanguageReadiness:await store.nativeReadiness(),nativePilotStatus:store.nativePilotStatus(nativePilotBundle)}:{})};
         if(req.headers['x-workspace-sync']!=='records-v1')return{...value,...meta};
         if(!current.initialized)return{...current,...meta};
         const since=Number(req.headers['x-workspace-revision']);
@@ -165,7 +170,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);
         requireMutation('application/json');const input=await parseJson(1024);
         if(!input||Array.isArray(input)||typeof input!=='object'||Object.keys(input).some(k=>k!=='includeTraces')||input.includeTraces!==undefined&&typeof input.includeTraces!=='boolean')throw new WorkspaceError('诊断导出参数无效；诊断包不允许包含业务资料。');
-        const result=await createDiagnosticBundle({dataDir:resolvedData,document:store.transportSnapshot(),build:buildInfo,modelConfig:config.getPrivate(),includeTraces:input.includeTraces===true});
+        const result=await createDiagnosticBundle({dataDir:resolvedData,document:store.transportSnapshot(),build:buildInfo,modelConfig:{...config.getPrivate(),transport:executionPreference.publicConfig()},includeTraces:input.includeTraces===true});
         res.writeHead(200,{...safeHeaders,'Content-Type':'application/zip','Content-Length':result.bytes.length,'Content-Disposition':`attachment; filename="${result.name}"`,'X-Diagnostic-Path':encodeURIComponent(result.savedPath),'X-Diagnostic-Traces-Skipped':String(result.traceFilesSkipped)});res.end(result.bytes);return;
       }
       if(pathname==='/api/build-info'&&req.method==='GET'){await json(res,200,buildInfo);return;}
@@ -362,12 +367,17 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(traceNode){const node=await traces.readPage(traceNode[1],{nodeId:traceNode[2]});await json(res,200,node);return;}
         const run=url.searchParams.get('summary')==='1'?await traces.readPage(pathname.slice('/api/workflow/runs/'.length),{offset:Number(url.searchParams.get('offset')||0),limit:50,grouped:url.searchParams.get('grouped')==='1'}):await traces.read(pathname.slice('/api/workflow/runs/'.length));if(!run)throw new WorkspaceError('运行记录不存在。',404);await json(res,200,run);return;
       }
+      if(pathname==='/api/model/transport'){
+        if(req.method!=='PUT')throw new WorkspaceError('Method not allowed',405);
+        requireMutation('application/json');const input=await parseJson(1024);
+        await executionPreference.update(input);await json(res,200,{...config.publicConfig(),executionEngine:client.engine||executionEngine,transport:executionPreference.publicConfig()});return;
+      }
       if(pathname==='/api/model/config'){
-        if(req.method==='GET'){await json(res,200,{...config.publicConfig(),executionEngine:client.engine||'native-node'});return;}
+        if(req.method==='GET'){await json(res,200,{...config.publicConfig(),executionEngine:client.engine||executionEngine,transport:executionPreference.publicConfig()});return;}
         if(req.method!=='PUT')throw new WorkspaceError('Method not allowed',405);
         requireMutation('application/json');const input=await parseJson(16384);
         if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>![...MODEL_CONFIG_FIELDS,'apiKey','clearKey'].includes(key)))throw new WorkspaceError('模型配置字段无效。');
-        await json(res,200,await config.update(input));return;
+        await json(res,200,{...await config.update(input),executionEngine:client.engine||executionEngine,transport:executionPreference.publicConfig()});return;
       }
       if(pathname==='/api/model/test'){
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);
@@ -376,7 +386,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         if(serverClosing)throw new WorkspaceError('服务正在关闭，无法启动连接测试。',503);
         const pending=config.beginConnectionTest?await config.beginConnectionTest():null,privateConfig=pending?.config||config.getPrivate();if(privateConfig.authMode!=='none'&&!privateConfig.apiKey)throw new WorkspaceError('请先保存当前模型服务的 API Key。');
         const controller=new AbortController(),cancel=()=>controller.abort();connectionTests.add(controller);res.once('close',cancel);
-        try{const result=await client.test({config:privateConfig,signal:controller.signal});if(controller.signal.aborted)throw new WorkspaceError('连接测试已取消，请重新测试。',409);const tested=pending?await config.finishConnectionTest(pending.token,true):config.publicConfig();await json(res,200,{...result,config:tested});}
+        try{const result=await client.test({config:privateConfig,signal:controller.signal});if(controller.signal.aborted)throw new WorkspaceError('连接测试已取消，请重新测试。',409);const tested=pending?await config.finishConnectionTest(pending.token,true):config.publicConfig();await json(res,200,{...result,config:{...tested,executionEngine:client.engine||executionEngine,transport:executionPreference.publicConfig()}});}
         catch(error){if(pending)await config.finishConnectionTest(pending.token,false);throw error;}
         finally{connectionTests.delete(controller);res.off('close',cancel);}return;
       }
@@ -387,7 +397,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         const ruleWorkspace=await store.read(),ruleScenario=findScenario(ruleWorkspace.state,input.scene,{includeDisabled:false});
         if(!ruleScenario?.enabled)throw new WorkspaceError('场景未登记或已停用，请在场景管理中核对后重新选择。');
         if(serverClosing)throw new WorkspaceError('服务正在关闭，无法开始规则整理。',503);
-        const privateConfig=config.getPrivate();if(privateConfig.authMode!=='none'&&!privateConfig.apiKey)throw new WorkspaceError('请先保存当前模型服务的 API Key。');
+        const privateConfig=requireTestedExecutionConnection(config.getPrivate());if(privateConfig.authMode!=='none'&&!privateConfig.apiKey)throw new WorkspaceError('请先保存当前模型服务的 API Key。');
         if(typeof client.prepareRules!=='function')throw new WorkspaceError('当前模型服务未提供规则整理能力。',503);
         const controller=new AbortController(),cancel=()=>controller.abort();connectionTests.add(controller);res.once('close',cancel);
         try{const result=await client.prepareRules({config:privateConfig,input,signal:controller.signal});if(controller.signal.aborted)throw new WorkspaceError('规则起草已取消。',409);const saved=await adminDrafts.saveRulePreparation(input,result);await json(res,200,{...result,...(saved?{preparationId:saved.id}:{})});}
@@ -407,7 +417,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
       if(pathname==='/api/conversations/clean'){
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);
         requireMutation('application/json');const value=await parseJson(700000);
-        if(!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).some(k=>!['input','consent','modelConfig'].includes(k))||value.consent!==true||!value.modelConfig||Object.keys(value.modelConfig).some(k=>!MODEL_CONFIG_FIELDS.includes(k)))throw new WorkspaceError('清洗须先确认材料获准发送至当前已测试接口。');
+        if(!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).some(k=>!['input','consent','modelConfig'].includes(k))||value.consent!==true||!value.modelConfig||Object.keys(value.modelConfig).some(k=>!MODEL_SNAPSHOT_FIELDS.includes(k)))throw new WorkspaceError('清洗须先确认材料获准发送至当前已测试接口。');
         const workspace=await store.read(),scene=findScenario(workspace.state,value.input?.scene,{includeDisabled:false});if(!scene?.enabled||scene.engine!=='conversation')throw new WorkspaceError('请选择已登记的会话场景。');
         const privateConfig=config.getPrivate();if(!privateConfig.configured||privateConfig.connectionTested!==true)throw new WorkspaceError('请先在模型设置中成功测试当前获准接口。',409);
         let approved;try{approved=modelConfigSnapshot(value.modelConfig);}catch{throw new WorkspaceError('清洗接口配置无效，请重新核对并确认。');}
@@ -455,6 +465,7 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
         const action=aiTaskRoute?.[2],taskId=aiTaskRoute?.[1]??pathname.slice('/api/ai/tasks/'.length);
         if(!input||Array.isArray(input)||typeof input!=='object'||Object.keys(input).some(key=>!(['retry-dependencies','retry-native-language'].includes(action)?['sessionId']:action?[]:['runId','settings']).includes(key)))throw new WorkspaceError('AI任务请求字段无效。');
         if(['retry-dependencies','retry-native-language'].includes(action)&&(typeof input.sessionId!=='string'||!input.sessionId.trim()))throw new WorkspaceError('请选择需要重试依赖项的会话。');
+        if(!['pause','cancel'].includes(action))store.assertHistoricalWritable({taskId,sessionId:input.sessionId});
         const saved=action==='retry-native-language'?await ai.retryNativeLanguage(taskId,input.sessionId):action==='retry-dependencies'?await ai.retryDependencies(taskId,input.sessionId):action?await ai[action](taskId):await ai.start(taskId,input.runId,input.settings);await json(res,action?200:202,{...saved,token,aiRuntime:ai.runtime()});return;
       }
       if(pathname==='/api/workspace'){

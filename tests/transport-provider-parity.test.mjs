@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import path from 'node:path';
+import {existsSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createArkClient} from '../server/ark-client.mjs';
+import {createSpringAiFetch} from '../server/spring-ai-bridge.mjs';
+import {executionTransport} from '../server/execution-transport.mjs';
+const java=process.env.SQWB_JAVA_EXE||path.resolve('runtime/java/bin/java.exe'),jar=process.env.SQWB_SPRING_JAR||path.resolve('service/spring-ai-worker.jar');
+const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r(s.address().port)));
+test('direct Node and real bundled Spring worker send equivalent model requests to a synthetic provider', {skip:!existsSync(java)||!existsSync(jar)?'Set SQWB_JAVA_EXE and SQWB_SPRING_JAR to retained local runtime files':false},async t=>{
+ const requests=[],upstream=http.createServer(async(req,res)=>{let body='';for await(const chunk of req)body+=chunk;requests.push(JSON.parse(body));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'synthetic-id',model:'synthetic',choices:[{message:{content:'OK'},finish_reason:'stop'}],usage:{prompt_tokens:2,completion_tokens:1,total_tokens:3}}));});
+ const providerPort=await listen(upstream),reserved=http.createServer(),workerPort=await listen(reserved);await new Promise(r=>reserved.close(r));
+ const token='synthetic-parity-token-012345678901234567890',worker=spawn(java,['-jar',jar],{windowsHide:true,stdio:['ignore','ignore','ignore'],env:{SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP,WORKBENCH_WORKER_PORT:String(workerPort),WORKBENCH_BRIDGE_TOKEN:token}});
+ t.after(async()=>{if(worker.exitCode===null){worker.kill();await Promise.race([once(worker,'exit'),new Promise(r=>setTimeout(r,5000))]);}upstream.closeAllConnections();await new Promise(r=>upstream.close(r));});
+ const deadline=Date.now()+45000;let ready=false;
+ while(Date.now()<deadline){assert.equal(worker.exitCode,null);try{const r=await fetch(`http://127.0.0.1:${workerPort}/internal/health`,{headers:{'X-Bridge-Token':token},signal:AbortSignal.timeout(500)});if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert.equal(ready,true);
+ const config={baseUrl:`http://127.0.0.1:${providerPort}/v1`,model:'synthetic',authMode:'none',timeoutMs:5000,reasoningEffort:'low',maxTokens:16384};
+ const direct=await createArkClient().test({config:{...config,executionTransport:executionTransport('native-node')}});
+ const fallback=await createArkClient({fetchImpl:createSpringAiFetch({bridgeToken:token,workerPort})}).test({config:{...config,executionTransport:executionTransport('spring-ai')}});
+ assert.equal(requests.length,2);assert.deepEqual(requests[0],requests[1]);assert.deepEqual(direct,fallback);assert.ok(!Object.hasOwn(requests[0],'executionTransport'));
+});

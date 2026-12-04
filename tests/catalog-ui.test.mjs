@@ -15,7 +15,8 @@ test('catalog content is escaped and empty filters do not expose stale cards',as
  assert.match(catalogPage(catalog,'policies',{}),/&lt;script&gt;/);
  assert.doesNotMatch(catalogPage(catalog,'policies',{catalogQuery:'no matching phrase'}),/catalog-open/);
 });
-test('published status is separate from policy validity dates',async()=>{
+test('published status is separate from policy validity dates',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-01T00:00:00Z')});
  const {catalogPage,createCatalog}=await views();const catalog=createCatalog();catalog.policies[0].effectiveAt='2026-12-01';
  const html=catalogPage(catalog,'policies',{});assert.match(html,/未到生效日/);assert.match(html,/已发布/);
 });

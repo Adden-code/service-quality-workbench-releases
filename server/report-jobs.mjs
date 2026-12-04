@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_MESSAGES,MODEL_NETWORK_STOP_CODES,MODEL_NETWORK_RETRY_CODES} from './model-network-errors.mjs';
 import {activeDesktopJobCount} from './desktop-activity.mjs';
 import {createExcellentCaseLibrary,freezeExcellentCaseReferences} from './excellent-case-library.mjs';
 import {nativeExecutionContext} from './native-language-execution.mjs';
@@ -14,7 +15,7 @@ import {createHash} from 'node:crypto';
 import {isVoidedTask} from '../public/task-lifecycle.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createReportJobStore,ReportJobError,reportJobId} from './report-job-store.mjs';
-import {modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
+import {modelConfigSnapshot,modelConfigFingerprint,requireTestedExecutionConnection} from './model-config.mjs';
 import {REPORT_TRANSLATION_PROMPT_VERSION,validateReportTranslationResult} from './report-enrichment.mjs';
 import {createBusinessDeliverySnapshot,selectBusinessErrorCases,BUSINESS_RULES} from '../public/business-delivery.mjs';
 import {loadConsultationOriginal} from './consultation-source.mjs';
@@ -34,9 +35,9 @@ function outputAudit(output,secret){
  if(output?.evidenceValidation?.version===1&&Array.isArray(output.evidenceValidation.matches))audit.evidenceValidation=bounded({version:1,matches:output.evidenceValidation.matches.map(({rawQuote,...match})=>({...match,rawQuote:(rawQuote||'').slice(0,240),quotePreview:(rawQuote||'').length>240,rawQuoteSha256:hash(rawQuote||''),rawQuoteCharacters:(rawQuote||'').length}))},secret);
  return audit;
 }
-const retryable=code=>['invalid_output','timeout','network','rate_limit','provider_unavailable','provider_error'].includes(code);
-const fatal=code=>['authentication','permission','request_rejected','not_configured'].includes(code);
-const messages={invalid_input:'报告分析输入、字段配置或冻结依据无效，请检查后重试；未生成的分析保留为缺失。',invalid_output:'模型输出未通过完整性校验。',timeout:'模型调用超时。',network:'模型连接失败。',rate_limit:'模型服务限流。',provider_unavailable:'模型服务暂不可用。',authentication:'模型鉴权失败，已停止后续调用。',permission:'模型权限不足，已停止后续调用。',request_rejected:'模型拒绝当前请求配置，已停止后续调用。',not_configured:'模型尚未配置，译文和AI分析未生成。',output_truncated:'模型输出被截断，未采用不完整内容。',input_too_large:'输入超过模型请求预算，原文未截断。',interrupted:'任务中断，已完成的内容保留。',provider_error:'模型生成失败。'};
+const retryable=code=>[...MODEL_NETWORK_RETRY_CODES,'invalid_output','timeout','network','rate_limit','provider_unavailable','provider_error'].includes(code);
+const fatal=code=>[...MODEL_NETWORK_STOP_CODES,'authentication','permission','request_rejected','not_configured'].includes(code);
+const messages={...MODEL_NETWORK_MESSAGES,invalid_input:'报告分析输入、字段配置或冻结依据无效，请检查后重试；未生成的分析保留为缺失。',invalid_output:'模型输出未通过完整性校验。',timeout:'模型调用超时。',network:'模型连接失败。',rate_limit:'模型服务限流。',provider_unavailable:'模型服务暂不可用。',authentication:'模型鉴权失败，已停止后续调用。',permission:'模型权限不足，已停止后续调用。',request_rejected:'模型拒绝当前请求配置，已停止后续调用。',not_configured:'模型尚未配置，译文和AI分析未生成。',output_truncated:'模型输出被截断，未采用不完整内容。',input_too_large:'输入超过模型请求预算，原文未截断。',interrupted:'任务中断，已完成的内容保留。',provider_error:'模型生成失败。'};
 function failure(error){const key=String(error?.code||'provider_error').toLowerCase();return{errorCode:Object.hasOwn(messages,key)?key:'provider_error',error:messages[key]||messages.provider_error};}
 const isStorageError=error=>error?.code==='REPORT_STORAGE'||String(error?.code||'').startsWith('trace_');
 const chunks=(items,{maxItems=10,maxChars=12000,maxBytes=120000}={})=>{
@@ -143,7 +144,10 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
   if(saved&&(hash(output.nativeContract)!==hash(validated.nativeContract)||hash(output.languageValidation)!==hash(validated.languageValidation)||hash(output.coercion??null)!==hash(validated.coercion??null)||hash(output.evidenceValidation??null)!==hash(validated.evidenceValidation??null)))throw new ReportJobError('Native output audit does not match its frozen language contract.',500,'REPORT_STORAGE');
   return{...output,...validated};
  }
- function savedConfig(job){const current=modelConfig.getPrivate(),selected=modelConfigSnapshot(current);if(selected.baseUrl!==job.modelConfig.baseUrl||selected.authMode!==job.modelConfig.authMode)throw new ReportJobError('模型地址或认证方式已变化，请恢复原设置后继续，或重新生成交付任务。',409);return{...copy(job.modelConfig),apiKey:job.modelConfig.authMode==='none'?null:current.apiKey,configured:current.configured};}
+ function savedConfig(job){const current=modelConfig.getPrivate(),selected=modelConfigSnapshot(current);
+  if(JSON.stringify(selected.executionTransport??null)!==JSON.stringify(job.modelConfig.executionTransport??null))throw new ReportJobError('连接方式已变化，请恢复原连接方式并测试连接，或重新生成交付任务；已有结果保留。',409,'MODEL_TRANSPORT_CHANGED');
+   requireTestedExecutionConnection(current);
+  if(selected.baseUrl!==job.modelConfig.baseUrl||selected.authMode!==job.modelConfig.authMode)throw new ReportJobError('模型地址或认证方式已变化，请恢复原设置后继续，或重新生成交付任务。',409);return{...copy(job.modelConfig),apiKey:job.modelConfig.authMode==='none'?null:current.apiKey,configured:current.configured};}
  async function resultOf(job){
   job=await visibleJob(job);
   if((await snapshotOf(job)).deliveryType==='consultation-v1'){
@@ -279,13 +283,14 @@ export async function createReportJobs({dataDir,store,modelConfig,client,traceSt
    // Serialized with creation: different tabs/request IDs must share the same frozen delivery.
    // The established fingerprint includes source, conclusions, language and frozen configuration;
    // only generation time is excluded. Existing snapshots and their hashes are never rewritten.
-   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&(catalog?job.creationFingerprint===creationFingerprint:job.snapshotFingerprint===sourceSignature)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
+   const currentConfig=modelConfig.getPrivate(),currentModelFingerprint=modelConfigFingerprint(currentConfig);
+   const existing=[...jobs.values()].filter(job=>job.taskId===input.taskId&&job.modelConfigFingerprint===currentModelFingerprint&&(catalog?job.creationFingerprint===creationFingerprint:job.snapshotFingerprint===sourceSignature)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
    if(existing)return{...summary(await visibleJob(existing)),reused:true};
    // Report language remains a display choice. Freeze both language groups now,
    // so switching the rendered language cannot randomly select a new example.
    if(catalog){const byLanguage=Object.fromEntries(['zh','en'].map(language=>[language,freezeExcellentCaseReferences(catalog,{language})]));snapshot.excellentCaseLibrary={...byLanguage[snapshot.targetLang]||byLanguage.zh,byLanguage};}
    const signature=fingerprint(snapshot);
-   const config=modelConfig.getPrivate(),saved=modelConfigSnapshot(config),configFingerprint=modelConfigFingerprint(config),prepared=plan(snapshot,configFingerprint),createdAt=now();
+   const config=requireTestedExecutionConnection(currentConfig),saved=modelConfigSnapshot(config),configFingerprint=currentModelFingerprint,prepared=plan(snapshot,configFingerprint),createdAt=now();
    const job={schemaVersion:1,id,...(nativeLanguage?{nativeLanguage}:{}),reportClusterPolicy:snapshot.reportClusterPolicy,concurrency:input.concurrency??concurrency,taskId:input.taskId,taskName:snapshot.taskName,createdAt,updatedAt:createdAt,status:'running',phase:'snapshot',completedAt:null,sourceRevision:doc.revision??null,snapshotFingerprint:signature,options:{conclusionMode:snapshot.conclusionMode,targetLang:snapshot.targetLang,...(input.reportLanguage?{reportLanguage:input.reportLanguage}:{}),...(snapshot.roleEvidenceMode===CONVERSATION_UNVERIFIED?{roleEvidenceMode:CONVERSATION_UNVERIFIED}:{})},modelConfig:saved,modelConfigFingerprint:configFingerprint,units:prepared.units,traceRunIds:[],round:1,resumeCount:0,...(snapshot.deliveryType==='consultation-v1'?{planVersion:consultationReportPlanVersion(snapshot)}:{})};
    if(catalog)job.creationFingerprint=creationFingerprint;
    // Reserve the deliverable in the workspace serial queue before writing its frozen output.

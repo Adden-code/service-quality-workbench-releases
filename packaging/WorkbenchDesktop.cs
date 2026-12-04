@@ -22,7 +22,9 @@ public static class DesktopPolicy
 {
     public static string[] MissingStartupFiles(string root)
     {
-        string[] required = new string[] { "runtime/node/node.exe", "packaging/desktop-host.mjs", "runtime/java/bin/java.exe", "runtime/java/bin/server/jvm.dll", "runtime/java/bin/jli.dll", "runtime/java/bin/java.dll", "runtime/java/bin/zip.dll", "runtime/java/bin/verify.dll", "runtime/java/bin/vcruntime140.dll", "runtime/java/bin/vcruntime140_1.dll", "runtime/java/lib/modules", "runtime/java/conf/security/java.security", "service/spring-ai-worker.jar" };
+        // The Node supervisor validates JRE files when the saved mode is spring-ai.
+        // Missing optional Java files must not block the default native connection.
+        string[] required = new string[] { "runtime/node/node.exe", "packaging/desktop-host.mjs", "packaging/portable-runtime.mjs", "packaging/portable-launch.mjs", "server.mjs" };
         List<string> missing = new List<string>();
         foreach (string relative in required) { try { FileInfo file = new FileInfo(Path.Combine(root, relative)); if (!file.Exists || file.Length == 0 || (file.Attributes & FileAttributes.ReparsePoint) != 0) missing.Add(relative); } catch (IOException) { missing.Add(relative); } catch (UnauthorizedAccessException) { missing.Add(relative); } }
         return missing.ToArray();
@@ -141,10 +143,14 @@ public sealed class DesktopBridge
         if (command != "--inspect" && command != "--start" && command != "--stop" && command != "--recover-stale") throw new ArgumentException("Unsupported desktop host command.");
         string node = Path.Combine(Root, "runtime", "node", "node.exe"), script = Path.Combine(Root, "packaging", "desktop-host.mjs");
         if (!File.Exists(node) || !File.Exists(script)) throw new DesktopHostException("MISSING_DEPENDENCY", Language == "en" ? "The package is incomplete. Reinstall the complete workbench package." : "程序文件不完整，请重新安装或解压完整工作台安装包。");
-        ProcessStartInfo info = new ProcessStartInfo(node, DesktopPolicy.QuoteArgument(script) + " " + command + " --home " + DesktopPolicy.QuoteArgument(Root));
+        ProcessStartInfo info = new ProcessStartInfo(node, "--use-system-ca " + DesktopPolicy.QuoteArgument(script) + " " + command + " --home " + DesktopPolicy.QuoteArgument(Root));
         info.UseShellExecute = false; info.CreateNoWindow = true; info.WindowStyle = ProcessWindowStyle.Hidden; info.WorkingDirectory = Root;
         info.RedirectStandardOutput = true; info.RedirectStandardError = true; info.StandardOutputEncoding = Encoding.UTF8; info.StandardErrorEncoding = Encoding.UTF8;
         info.EnvironmentVariables["WORKBENCH_LAUNCHER_LANGUAGE"] = Language;
+        string noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? Environment.GetEnvironmentVariable("no_proxy") ?? "";
+        noProxy = noProxy.Trim().Trim(',') + ",localhost,127.0.0.1,::1";
+        info.EnvironmentVariables["NO_PROXY"] = noProxy;
+        info.EnvironmentVariables["no_proxy"] = noProxy;
         string configuredData = Environment.GetEnvironmentVariable("DEMO_DATA_DIR");
         if (!String.IsNullOrWhiteSpace(configuredData)) info.EnvironmentVariables["DEMO_DATA_DIR"] = Path.GetFullPath(configuredData);
         using (Process child = Process.Start(info)) {

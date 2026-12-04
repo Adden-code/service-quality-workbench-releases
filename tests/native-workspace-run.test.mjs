@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import http from 'node:http';
+import {createWorkspaceStore} from '../server/workspace-store.mjs';
+import {createModelConfig} from '../server/model-config.mjs';
+import {createArkClient} from '../server/ark-client.mjs';
+import {createAiService} from '../server/ai-service.mjs';
+import {executionTransport} from '../server/execution-transport.mjs';
+import {createInitialState,createImportedTask} from '../public/domain.mjs';
+import {createCatalog} from '../public/catalog.mjs';
+import {createBasisSnapshot} from '../public/task-basis.mjs';
+
+test('native model contract survives a real request, AI persistence, connection approval and workspace restart',async t=>{
+ const parent=path.resolve('outputs/stabilization-01139/tests');await fs.mkdir(parent,{recursive:true});const dataDir=await fs.mkdtemp(path.join(parent,'native-run-'));
+ let inspections=0,store,ai;
+ const provider=http.createServer(async(req,res)=>{let bytes='';for await(const c of req)bytes+=c;const body=JSON.parse(bytes),isTest=body.messages[0].content.includes('只回复 OK');
+  const content=isTest?'OK':JSON.stringify({results:[{ruleId:'R004',verdict:'符合',reason:'Synthetic agent checked the source before answering.',evidence:[2],evidenceQuotes:[{turnId:2,role:'客服',quote:'I will check the official source.'}],referenceIds:[],confidence:0.99,conflictsWith:[]}]});
+  if(!isTest)inspections++;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'synthetic-native-request',model:'synthetic',choices:[{message:{content},finish_reason:'stop'}],usage:{total_tokens:20}}));});
+ await new Promise(r=>provider.listen(0,'127.0.0.1',r));
+ t.after(async()=>{await ai?.close();await store?.close();provider.closeAllConnections();await new Promise(r=>provider.close(r));assert.ok(dataDir.startsWith(parent+path.sep));await fs.rm(dataDir,{recursive:true,force:true});});
+ const modelConfig=await createModelConfig({dataDir,env:{},executionTransport:executionTransport('native-node'),networkBinding:'synthetic-loopback'});
+ await modelConfig.update({baseUrl:`http://127.0.0.1:${provider.address().port}/v1`,model:'synthetic',authMode:'none',timeoutMs:5000});const client=createArkClient(),attempt=await modelConfig.beginConnectionTest();await client.test({config:await modelConfig.getPrivate()});await modelConfig.finishConnectionTest(attempt.token,true);
+ store=await createWorkspaceStore({dataDir});const catalog=createCatalog(),source=await store.putSource(Buffer.from('synthetic only'),'synthetic.json');
+ const state=createImportedTask({schemaVersion:1,businessMigrationVersion:1,tasks:[],sessions:[],activity:[]},{name:'Synthetic native regression',reviewer:'Synthetic reviewer',fileName:'synthetic.json',source,basisSnapshot:createBasisSnapshot(catalog,{effectiveDate:'2026-10-29',ruleIds:['R004']}),sessions:[{id:'SYNTHETIC-NATIVE-1',scene:'新品产品咨询',startedAt:'2026-10-01T09:00:00+08:00',topic:'Synthetic color',channel:'Synthetic',product:'Synthetic',agent:'Synthetic agent',customer:'Synthetic customer',completeness:'完整',missingNote:'',turns:[{id:1,role:'客户',speaker:'Synthetic customer',at:'',text:'Which colors are available?'},{id:2,role:'客服',speaker:'Synthetic agent',at:'',text:'I will check the official source.'}]}]});
+ await store.save({state,catalog,baseRevision:0,mutationId:'synthetic-import'});ai=await createAiService({store,modelConfig,client,maxAttempts:1});await ai.start(state.tasks[0].id,'synthetic-native-run');await ai.waitForIdle();const before=await store.read(),task=before.state.tasks[0];
+ assert.equal(task.aiStatus,'completed',JSON.stringify(task.aiRun));assert.equal(inspections,1);assert.deepEqual(task.aiRun.modelConfig.executionTransport,executionTransport('native-node'));
+ assert.equal(before.state.sessions.find(s=>s.taskId===task.id).aiResults[0].verdict,'符合');await ai.close();await store.close();store=await createWorkspaceStore({dataDir});assert.deepEqual((await store.read()).state.sessions,before.state.sessions);
+});

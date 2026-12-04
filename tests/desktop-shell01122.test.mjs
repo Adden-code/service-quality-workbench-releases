@@ -122,7 +122,8 @@ test('installer no-instance exit and diagnostics never call the host or create a
 
 test('R41 desktop missing-core detection works without Java or Node; repair accepts only exact installer hash',native,async()=>{
  const incomplete=path.join(root,'incomplete'),missing=(await invoke('missing',incomplete)).value;
- for(const file of ['runtime/java/bin/server/jvm.dll','runtime/java/lib/modules','runtime/node/node.exe'])assert.ok(missing.includes(file));
+ for(const file of ['runtime/node/node.exe','packaging/desktop-host.mjs','packaging/portable-runtime.mjs','server.mjs'])assert.ok(missing.includes(file));
+ assert.ok(!missing.some(file=>file.startsWith('runtime/java/')),'Java core validation is conditional in the Node supervisor; native startup does not require it');
  const exe=path.join(root,'合成安装包 English.exe');await fs.writeFile(exe,'synthetic executable bytes');const hash=sha256(await fs.readFile(exe));
  await fs.writeFile(path.join(root,'installer-repair.ini'),`[Repair]\r\nInstaller=${exe}\r\nSHA256=${hash}\r\nVersion=synthetic\r\n`,'utf8');
  assert.equal((await invoke('repairSettings',root)).value.Installer,exe);

@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_STOP_CODES,MODEL_NETWORK_MESSAGES} from './model-network-errors.mjs';
 import {nativeMessage,nativeAssurance} from './native-language-execution.mjs';
 import {hasUnverifiedEvidence} from '../public/evidence-status.mjs';
 import {createHash} from 'node:crypto';
@@ -116,7 +117,7 @@ export function calculateSceneTiming(session,snapshot,site,extracted){
 export async function executeSceneCapabilities({session,snapshot,client,config,signal,trace,previous,phase='pre',maxAttempts=3,retryDelayMs=500,nativeContext}){
  if(!snapshot||snapshot.configuration.executionMode!=='configured')return null;
  const message=(key,fallback,parameters={})=>nativeContext?nativeMessage(nativeContext,key,parameters):fallback;
- const fingerprint=hash({session:sceneSourceBlocks(session),fields:session.contextFields??session.rawTranscript?.raw,snapshot,model:config.model,effort:config.reasoningEffort,revision:config.deploymentRevision,reasoningVersion:config.reasoningConfigVersion});
+ const fingerprint=hash({session:sceneSourceBlocks(session),fields:session.contextFields??session.rawTranscript?.raw,snapshot,model:config.model,effort:config.reasoningEffort,revision:config.deploymentRevision,reasoningVersion:config.reasoningConfigVersion,executionTransport:config.executionTransport});
  const sitePolicy=snapshot.configuration.basis?.businessProfile?{...snapshot.configuration.timingPolicy,...snapshot.configuration.basis.businessProfile.timing}:snapshot.configuration.timingPolicy;
  const outputs=previous?.fingerprint===fingerprint?clone(previous.outputs):{},enabled=snapshot.configuration.capabilities,blocks=sceneSourceBlocks(session),runtime=snapshot.runtime.values,visited=new Set();
  for(const capability of enabled.filter(a=>a.phase===phase))await execute(capability.key);
@@ -141,12 +142,12 @@ export async function executeSceneCapabilities({session,snapshot,client,config,s
    outputs[key]={...await client.inspectSceneCapability({config,input,signal,retryFeedback,nativeContext:nativeContext?{...nativeContext,attempt,maxAttempts}:undefined,trace:trace?.step?{step:(node,data,op)=>trace.step(`cap-${phase}-${key}-${attempt}-${node}`,{capability:key,capabilityAttempt:attempt,...data},op)}:undefined}),attempts:attempt};break;
   }catch(e){
    const code=String(e.code||'PROVIDER_ERROR').toUpperCase();
-   if(signal?.aborted||code.startsWith('TRACE_')||['AUTH','UNAUTHORIZED','FORBIDDEN','AUTHENTICATION','PERMISSION','REQUEST_REJECTED','NOT_CONFIGURED','CAPABILITY_EXECUTOR_MISSING','INVALID_INPUT'].includes(code))throw e;
+   if(signal?.aborted||code.startsWith('TRACE_')||MODEL_NETWORK_STOP_CODES.includes(code.toLowerCase())||['AUTH','UNAUTHORIZED','FORBIDDEN','AUTHENTICATION','PERMISSION','REQUEST_REJECTED','NOT_CONFIGURED','CAPABILITY_EXECUTOR_MISSING','INVALID_INPUT'].includes(code))throw e;
    retryFeedback={code};
    if(e.transportRetriesExhausted){outputs[key]={status:'failed',reason:nativeContext?message('program.capability-failed','',{capability:key,attempts:attempt}):'模型连续返回空响应或极短响应，传输重试已用尽，依赖项转人工。',errorCode:code,attempts:attempt,transportRetry:clone(e.traceOutput?.transportRetry)};break;}
    if(attempt===maxAttempts&&e.nativeCandidate)outputs[key]={...clone(e.nativeCandidate),attempts:attempt};
    else if(attempt===maxAttempts&&code==='INVALID_OUTPUT'&&['evidence_ambiguous','evidence_unverified'].includes(e.validationReason)&&e.unverifiedCandidate)outputs[key]={...clone(e.unverifiedCandidate),attempts:attempt};
-   else if(attempt===maxAttempts)outputs[key]={status:'failed',reason:nativeContext?message('program.capability-failed','',{capability:key,attempts:maxAttempts}):`能力最终技术失败（已尝试${maxAttempts}次），依赖项转人工。${e.message?.startsWith('能力置信度无效：')?' confidence须为0至1的数值或规范数值字符串，不能为空白或等级文字。':e.message?.startsWith('能力结果引文')?e.message:''}`,errorCode:code,attempts:attempt};
+   else if(attempt===maxAttempts)outputs[key]={status:'failed',reason:MODEL_NETWORK_MESSAGES[code.toLowerCase()]||(nativeContext?message('program.capability-failed','',{capability:key,attempts:maxAttempts}):`能力最终技术失败（已尝试${maxAttempts}次），依赖项转人工。${e.message?.startsWith('能力置信度无效：')?' confidence须为0至1的数值或规范数值字符串，不能为空白或等级文字。':e.message?.startsWith('能力结果引文')?e.message:''}`),errorCode:code,attempts:attempt};
    else await delay(retryDelayMs*2**(attempt-1),undefined,{signal});
   }
   if(key==='site'){const r=outputs.site;if(r.status==='completed'&&r.confidence<runtime.regionConfidenceThreshold)outputs.site=uncertain(message('program.site-low-confidence','站点识别置信度低于独立门槛。'),{candidate:r.value,confidence:r.confidence,evidence:r.evidence,origin:'low-confidence'});return fallbackSite();}

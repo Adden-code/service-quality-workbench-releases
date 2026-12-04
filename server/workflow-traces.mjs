@@ -1,3 +1,4 @@
+import {MODEL_NETWORK_MESSAGES} from './model-network-errors.mjs';
 import {workflowRetryGroups,workflowTimelineItems} from '../public/workflow-retry-groups.mjs';
 import * as fs from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -15,7 +16,7 @@ const MAX_NODES=4096;
 const ID=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const NODE_STATUSES=new Set(['pending','running','completed','failed','skipped']);
 const FINAL_STATUSES=new Set(['completed','partial','failed','interrupted']);
-const SAFE_FAILURES=Object.freeze({
+const SAFE_FAILURES=Object.freeze({...MODEL_NETWORK_MESSAGES,
   rate_limit:'模型额度或请求频率受限。',authentication:'模型密钥鉴权失败。',permission:'模型请求权限不足。',
   request_rejected:'模型服务拒绝当前请求，请核对模型设置与输入配置。',
   timeout:'模型响应超时。',invalid_output:'模型结果不完整或依据无效。',output_truncated:'模型输出长度不足。',

@@ -22,7 +22,7 @@ async function fixture(t){
  for(const file of [layout.nodeExe,layout.javaExe,layout.jarPath,layout.runtimeScript,layout.launchScript,layout.serverModule,path.join(layout.publicDir,'index.html')]){await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'Synthetic packaged dependency');}
  for(const relative of javaCoreFiles){const file=path.join(home,'runtime/java',relative);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'Synthetic packaged dependency');}
  const appPort=await unusedPort();let workerPort=await unusedPort();while(workerPort===appPort)workerPort=await unusedPort();
- const env={...process.env,LOCALAPPDATA:path.join(dir,'local'),DEMO_DATA_DIR:path.join(dir,'data'),DEMO_PORT:String(appPort),WORKBENCH_WORKER_PORT:String(workerPort)},config=getConfig({rootDir:home,env});
+ const env={...process.env,QA_AI_ENGINE:'spring-ai',LOCALAPPDATA:path.join(dir,'local'),DEMO_DATA_DIR:path.join(dir,'data'),DEMO_PORT:String(appPort),WORKBENCH_WORKER_PORT:String(workerPort)},config=getConfig({rootDir:home,env});
  const start=async(create=options=>createWorkbenchServer({...options,catalogSeed:null,sceneSeed:null}))=>{const supervisor=await startSupervisor(config,{registerSignals:false,env,createWorkbenchServer:create,spawnWorker:(executable,args,opts)=>{const worker=spawn(process.execPath,['-e',workerCode],opts);workers.push(worker);return worker;}});supervisors.push(supervisor);return supervisor;};
  return{dir,home,config,env,start,workers};
 }
