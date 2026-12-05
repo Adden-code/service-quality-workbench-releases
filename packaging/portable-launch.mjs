@@ -9,11 +9,14 @@ import {nodeNetworkOptions} from '../server/execution-transport.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const fail=(code,message)=>Object.assign(new Error(message),{code,portable:true});
+export function normalizeNoProxy(value=''){
+  const seen=new Set();return [...String(value).split(','),'localhost','127.0.0.1','::1'].map(x=>x.trim()).filter(x=>{const key=x.toLowerCase();if(!x||seen.has(key))return false;seen.add(key);return true;}).join(',');
+}
 async function startDetached(config,env){
   // This is the actual long-lived supervisor, not just the short-lived desktop
   // bridge. Corporate roots must be available to the fetch calls it executes.
   const childEnv={...env,DEMO_DATA_DIR:config.dataDir,DEMO_PORT:String(config.appPort),WORKBENCH_WORKER_PORT:String(config.workerPort),PORTABLE_STARTUP_TIMEOUT_MS:String(config.startupTimeoutMs)};
-  if(nodeNetworkOptions({env:childEnv,args:[]}).proxy){const noProxy=[childEnv.NO_PROXY||childEnv.no_proxy||'','localhost','127.0.0.1','::1'].filter(Boolean).join(',');childEnv.NO_PROXY=noProxy;childEnv.no_proxy=noProxy;}
+  if(nodeNetworkOptions({env:childEnv,args:[]}).proxy){const noProxy=normalizeNoProxy(childEnv.NO_PROXY||childEnv.no_proxy||'');childEnv.NO_PROXY=noProxy;childEnv.no_proxy=noProxy;}
   const child=spawn(config.nodeExe,['--use-system-ca',config.runtimeScript,'--supervise'],{cwd:config.rootDir,env:childEnv,detached:true,windowsHide:true,stdio:'ignore'});
   await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',()=>reject(fail('SUPERVISOR_SPAWN_FAILED','无法启动随包Node主管，请检查完整解压目录。')));});
   child.unref();return child;

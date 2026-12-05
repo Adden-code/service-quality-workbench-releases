@@ -47,6 +47,7 @@ test('stage-only build creates complete manifest without a ZIP or transfer parts
  assert.equal(info.archive,null);assert.equal(info.parts,undefined);
  assert.deepEqual((await fs.readdir(outputDir)).sort(),['package-info.json','会话质检工作台'].sort());
  const metadata=JSON.parse(await fs.readFile(path.join(info.root,'portable-info.json'),'utf8'));
+ assert.equal(metadata.engine,'native-node');assert.deepEqual(metadata.fallbackEngines,['spring-ai']);
  assert.equal(metadata.version,releaseVersion);assert.equal(metadata.schemaVersion,1);assert.equal(metadata.sourceDataIncluded,false);assert.equal(metadata.credentialsIncluded,false);
  const manifest=JSON.parse(await fs.readFile(path.join(info.root,'文件校验清单.json'),'utf8'));
  assert.equal(manifest.version,releaseVersion);assert.equal(manifest.schemaVersion,1);

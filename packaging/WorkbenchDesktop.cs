@@ -20,6 +20,17 @@ using Microsoft.Web.WebView2.WinForms;
 // are delegated to the packaged JSON bridge, never to process enumeration.
 public static class DesktopPolicy
 {
+    public static string NormalizeNoProxy(string value)
+    {
+        List<string> hosts = new List<string>();
+        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string entry in ((value ?? "") + ",localhost,127.0.0.1,::1").Split(','))
+        {
+            string host = entry.Trim();
+            if (host.Length > 0 && seen.Add(host)) hosts.Add(host);
+        }
+        return System.String.Join(",", hosts.ToArray());
+    }
     public static string[] MissingStartupFiles(string root)
     {
         // The Node supervisor validates JRE files when the saved mode is spring-ai.
@@ -148,7 +159,7 @@ public sealed class DesktopBridge
         info.RedirectStandardOutput = true; info.RedirectStandardError = true; info.StandardOutputEncoding = Encoding.UTF8; info.StandardErrorEncoding = Encoding.UTF8;
         info.EnvironmentVariables["WORKBENCH_LAUNCHER_LANGUAGE"] = Language;
         string noProxy = Environment.GetEnvironmentVariable("NO_PROXY") ?? Environment.GetEnvironmentVariable("no_proxy") ?? "";
-        noProxy = noProxy.Trim().Trim(',') + ",localhost,127.0.0.1,::1";
+        noProxy = DesktopPolicy.NormalizeNoProxy(noProxy);
         info.EnvironmentVariables["NO_PROXY"] = noProxy;
         info.EnvironmentVariables["no_proxy"] = noProxy;
         string configuredData = Environment.GetEnvironmentVariable("DEMO_DATA_DIR");

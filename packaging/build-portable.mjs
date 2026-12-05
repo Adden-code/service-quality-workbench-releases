@@ -123,14 +123,14 @@ export async function buildPortable({outputDir,nodeExe,nodeLicense,javaRuntime,j
  await fs.copyFile(path.join(root,'启动会话质检工作台.exe'),path.join(root,'Start Quality Workbench.exe'));
  await fs.copyFile(path.join(root,'停止会话质检工作台.exe'),path.join(root,'Stop Quality Workbench.exe'));
  const desktop=desktopShell?await buildDesktopShell({root,sdkDir:webViewSdkDir}):null;
- await fs.writeFile(path.join(root,'portable-info.json'),JSON.stringify({schemaVersion:1,version:portableVersion,engine:'spring-ai',modelProvider:'openai-compatible',platform:'windows-x64',rules:factoryProfile==='builtin-two-scenes'?'NP 17 entities / 16 checks + derived overall; EC criteria follow versioned scene seed and frozen task snapshot; current bundle fixed24 + same administrator >=3 at 85%; historical tasks frozen':'Sheet4 V1; V2.1-A time upgrade / four other checks V1 / configured workingHours or continuous / same agent >=3',modules:portableModules,...factory,desktop,manifestExcludes:['文件校验清单.json']},null,2));
+ await fs.writeFile(path.join(root,'portable-info.json'),JSON.stringify({schemaVersion:1,version:portableVersion,engine:'native-node',fallbackEngines:['spring-ai'],modelProvider:'openai-compatible',platform:'windows-x64',rules:factoryProfile==='builtin-two-scenes'?'NP 17 entities / 16 checks + derived overall; EC criteria follow versioned scene seed and frozen task snapshot; current bundle fixed24 + same administrator >=3 at 85%; historical tasks frozen':'Sheet4 V1; V2.1-A time upgrade / four other checks V1 / configured workingHours or continuous / same agent >=3',modules:portableModules,...factory,desktop,manifestExcludes:['文件校验清单.json']},null,2));
  await writeBuildIdentity({root,sourceDir:project,version:portableVersion});
  const nativeRelease=await validateNativeReleasePayload(root,{requireLegacyCompatibility:factoryProfile==='builtin-two-scenes'&&materialsKind==='approved',requirePilot:Boolean(nativePilotMaterialsFile)});
  await fs.writeFile(path.join(root,'Native Language Release.json'),JSON.stringify(nativeRelease,null,2)+'\n');
  const files=(await walk(root)).sort((a,b)=>a.relative.localeCompare(b.relative));
  const manifest=[];for(const file of files)manifest.push({path:file.relative,bytes:file.bytes,sha256:await hashFile(file.file)});
  await fs.writeFile(path.join(root,'文件校验清单.json'),JSON.stringify({schemaVersion:1,version:portableVersion,files:manifest},null,2));
- const staged={root,archive:null,unpackedBytes:manifest.reduce((sum,f)=>sum+f.bytes,0),files:manifest.length+1,...factory,desktop};
+ const staged={root,archive:null,engine:'native-node',fallbackEngines:['spring-ai'],unpackedBytes:manifest.reduce((sum,f)=>sum+f.bytes,0),files:manifest.length+1,...factory,desktop};
  if(!makeArchive){await fs.writeFile(path.join(output,'package-info.json'),JSON.stringify({...staged,root:path.basename(root),version:portableVersion},null,2));return staged;}
  const archive=path.join(output,`会话质检工作台_SpringAI_${portableVersion}_完整便携包.zip`),zip=new JSZip();
  for(const file of await walk(root))zip.file(file.relative,createReadStream(file.file));

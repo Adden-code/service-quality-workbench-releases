@@ -20,6 +20,7 @@ before(async()=>{
  await fs.writeFile(source,`using System;using System.IO;using System.Collections.Generic;using System.Web.Script.Serialization;
 class PolicyHarness {static int Main(string[] args){Console.OutputEncoding=new System.Text.UTF8Encoding(false);var json=new JavaScriptSerializer();try {object result=null;
  if(args[0]=="language")result=DesktopPolicy.Language(args[1],args[2]);
+ else if(args[0]=="noProxy"){var method=typeof(DesktopPolicy).GetMethod("NormalizeNoProxy");if(method==null)throw new MissingMethodException("NormalizeNoProxy");result=method.Invoke(null,new object[]{args[1]});}
  else if(args[0]=="identity")result=DesktopPolicy.InstanceKey(args[1],args[2]);
  else if(args[0]=="profile"){var method=typeof(DesktopPolicy).GetMethod("ProfileDirectory");if(method==null)throw new MissingMethodException("ProfileDirectory");result=method.Invoke(null,new object[]{args[1]});}
  else if(args[0]=="internal")result=DesktopPolicy.InternalNavigation(args[1],DesktopPolicy.WorkbenchUri(args[2]));
@@ -68,6 +69,12 @@ test('same installation identity is independent of data-directory environment an
  const one=(await invoke('identity',root,'S-1-5-test')).value;
  const two=JSON.parse((await execute(harness,['identity',root.toUpperCase()+path.sep,'S-1-5-test'],{windowsHide:true,env:{...process.env,DEMO_DATA_DIR:path.join(root,'other-data')}})).stdout).value;
  assert.equal(one,two);assert.notEqual(one,(await invoke('identity',root,'S-1-5-other')).value);assert.notEqual(one,(await invoke('identity',path.join(root,'other-install'),'S-1-5-test')).value);
+});
+
+test('desktop proxy exclusions preserve explicit hosts and normalize empty, duplicate and loopback entries',native,async()=>{
+ for(const [value,expected] of [['','localhost,127.0.0.1,::1'],[' , , ','localhost,127.0.0.1,::1'],[' .corp.test, LOCALHOST, localhost,127.0.0.1, .corp.test,,',' .corp.test,LOCALHOST,127.0.0.1,::1'.trim()]]){
+  const result=await invoke('noProxy',value);assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.value,expected);
+ }
 });
 
 test('native navigation retains only the verified loopback origin and its blob popups',native,async()=>{

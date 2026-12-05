@@ -4,6 +4,8 @@ export function startupRecoveryGuide(language='zh'){
 
 Upgrade by running the new full installer directly over the existing installation. Do not uninstall first or delete the data folder. Setup stops the owned application, saves a verified offline data snapshot, replaces program files, then verifies the complete payload. If interrupted, run the same installer again; the data folder is not replaced.
 
+The default connection engine is now native Node. Normal startup does not launch Java. Node uses the Windows system certificate store; enterprise certificate, proxy and timeout failures have separate diagnostic messages. If your network requires the previous engine, select Spring AI in Model settings or Diagnostics, restart the workbench, then run the connection test. The bundled Java runtime remains available for this explicit fallback. The workbench does not silently switch engines or disable certificate verification; an automatic proxy configuration (PAC) script is not itself an explicit proxy address.
+
 For a custom data location used by an older version without persistent location registration: keep that workbench open when starting the upgrade so setup can locate its data before stopping it, or launch setup with the same DEMO_DATA_DIR setting. The default data location requires no extra step. Setup does not guess unregistered data locations by scanning your disk.
 
 Safety snapshots are under %LOCALAPPDATA%\\MSSQualityWorkbench\\installation-snapshots, grouped by data-folder identity. The most recent two complete snapshots are retained only after a successful installation; failed installs do not prune them. Snapshots preserve records, sources, frozen materials and protected local settings. Browser caches, existing backup copies and temporary writes are excluded. A manifest lists every saved file and its SHA-256. The installation-audit.jsonl file records creation and retention. These offline recovery copies stay local and may contain business data.
@@ -23,6 +25,8 @@ If Java still exits immediately after repair, use View logs and send portable-st
 `:`安装与启动自愈（${productVersion}）
 
 升级请直接运行新版完整安装包覆盖安装，不要先卸载，不要删除数据目录。安装器先停止本安装的工作台、核验升级前数据快照，再覆盖程序并逐文件校验。安装中断后重跑同一安装包即可修复，业务数据目录不被覆盖。
+
+默认连接引擎现为 Node 直连，正常启动不再拉起 Java。Node 使用 Windows 系统证书库，并分别提示企业证书、代理与超时问题。若所在网络需要旧引擎，可在模型设置或诊断页明确切回 Spring AI，重启工作台后重新测试连接；安装包继续保留 Java 运行时。系统不会静默切换引擎或关闭证书验证；自动代理配置（PAC）脚本不等于显式代理地址。
 
 若旧版使用自定义数据目录、尚无持久目录登记：开始覆盖安装时保持旧工作台打开，让安装器先识别数据位置再停机；或以原 DEMO_DATA_DIR 设置启动安装器。默认数据目录无需此步骤。安装器不会扫描磁盘猜测未登记的数据位置。
 
