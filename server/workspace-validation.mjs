@@ -283,7 +283,7 @@ export function validateWorkspaceInScope(state,catalog,previous=null,{authentica
     if(scope&&!scope.taskIds.has(task.id))continue;
     if(trustedReview)continue;
     if(authenticateNewSnapshots&&task.mode==='manual'&&task.scene==='电商评论回复'&&!previous?.tasks.some(t=>t.id===task.id)&&task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY)fail('评价归类冻结口径无效。');
-    if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
+    if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&(!scope||scope.sessionIds.has(row.id))&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
     try{validateTaskLifecycle(task);}catch(error){fail(error.message);}
     if(task.ecReportMetadata!==undefined){try{validateEcReportMetadata(task.ecReportMetadata);}catch(error){fail(error.message);}if(task.mode!=='manual'||task.scene!=='电商评论回复'||!state.sessions.filter(row=>row.taskId===task.id).length||state.sessions.filter(row=>row.taskId===task.id).some(row=>!row.ecommerce?.systemSource))fail('批次报告信息仅适用于业务系统23列电商来源。');}
     if(authenticateNewSnapshots&&!previous?.tasks.some(row=>row.id===task.id)&&task.mode==='manual'&&state.sessions.some(row=>row.taskId===task.id&&row.ecommerce?.systemSource)&&task.ecReportMetadata===undefined)fail('新建系统电商任务必须冻结批次报告信息，允许文本留空。');
