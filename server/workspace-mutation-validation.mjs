@@ -1,10 +1,9 @@
-import {WorkspaceError,canonical,validateWorkspaceInScope} from './workspace-validation.mjs';
+import {WorkspaceError,canonical,validateWorkspaceInScope,supportsSceneExecutionContract,supportsClassificationReviewContract} from './workspace-validation.mjs';
 import {validateStoredWorkspace} from './workspace-integrity.mjs';
 import {validateTaskLifecycle} from '../public/task-lifecycle.mjs';
 import {RATING_LINKED_CLASSIFICATION_POLICY} from '../public/ecommerce-classification-policy.mjs';
 import {DEFAULT_EFFECTIVE_REVIEW_POLICY} from '../public/default-effective-review.mjs';
 import {normalizeReviewPolicy} from '../public/ai-triage.mjs';
-import {SCENE_SCHEMA,SCENE_CONTRACT} from '../public/scene-configuration.mjs';
 const equal=(a,b)=>a===b||canonical(a)===canonical(b);
 const terminal=value=>['已完成','已确认','COMPLETED','CONFIRMED'].includes(value);
 const confirmed=s=>['已确认','CONFIRMED'].includes(s.review?.status);
@@ -13,13 +12,11 @@ const confirmed=s=>['已确认','CONFIRMED'].includes(s.review?.status);
 function legacyReviewContract(session,task){
  try{if(task?.reviewPolicy!==undefined&&!equal(task.reviewPolicy,normalizeReviewPolicy(task.reviewPolicy)))return true;}catch{return true;}
  if(!equal(session.reviewPolicy,task?.reviewPolicy))return true;
- const execution=task?.executionSnapshot;
- if(execution&&(execution.contract!==SCENE_CONTRACT||(execution.schemaVersion!==SCENE_SCHEMA&&!(execution.schemaVersion===2&&execution.languageExecution?.mode==='native-v1'))))return true;
+ if(!supportsSceneExecutionContract(task?.executionSnapshot)||!supportsClassificationReviewContract(task,session))return true;
  const classification=session.review?.classification;
  if(classification&&classification.schemaVersion!==RATING_LINKED_CLASSIFICATION_POLICY)return true;
  if(!session.ecommerce)return false;
  const policies=[task?.classificationReviewPolicy,session.classificationReviewPolicy];
- if(policies.some(policy=>policy!==undefined&&policy!==RATING_LINKED_CLASSIFICATION_POLICY))return true;
  if(classification?.schemaVersion===RATING_LINKED_CLASSIFICATION_POLICY)return false;
  return !policies.every(policy=>policy===RATING_LINKED_CLASSIFICATION_POLICY)&&
   !(equal(task?.reviewPolicy,DEFAULT_EFFECTIVE_REVIEW_POLICY)&&equal(session.reviewPolicy,DEFAULT_EFFECTIVE_REVIEW_POLICY));

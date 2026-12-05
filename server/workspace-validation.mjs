@@ -19,7 +19,7 @@ import {validateDuplicateGroups} from './ecommerce-engine.mjs';
 import {MODEL_SNAPSHOT_FIELDS,modelConfigSnapshot,modelConfigFingerprint} from './model-config.mjs';
 import {computeEcommerceTimeFacts,isStageATimeBasis,timePolicyReferences} from '../public/ecommerce-time-results.mjs';
 import {BUILTIN_SCENARIOS,isSceneKey,scenarioForTask,validateScenarioRegistry,validateScenarioMapping,freezeScenario,checkScenarioCapabilities} from '../public/scenarios.mjs';
-import {validateSceneRegistry,latestSceneConfiguration,freezeSceneExecution,sceneBasisForTask} from '../public/scene-configuration.mjs';
+import {SCENE_SCHEMA,SCENE_CONTRACT,validateSceneRegistry,latestSceneConfiguration,freezeSceneExecution,sceneBasisForTask} from '../public/scene-configuration.mjs';
 import {inspectionRules} from '../public/scene-aggregate.mjs';
 import {assertTaskCatalogScene,catalogRecordMatchesScene} from '../public/catalog-scenes.mjs';
 import {validateTriageTask,validateTriageSession,validateReturnTransition,validateDecisionHistoryTransition} from './triage-validation.mjs';
@@ -44,6 +44,19 @@ const fail=message=>{throw new WorkspaceError(message);};
 const text=(value,label,max=1000)=>{if(typeof value!=='string'||!value.trim()||value.length>max)fail(`${label}须为非空文本。`);};
 const identifier=(value,label)=>text(value,label,160);
 const equal=(a,b)=>a===b||canonical(a)===canonical(b);
+// These marker checks do not interpret saved judgments. Both read-only metadata
+// and explicit writes use the same supported contracts, independent of registries.
+export function supportsSceneExecutionContract(snapshot){
+  return snapshot==null||object(snapshot)&&snapshot.contract===SCENE_CONTRACT&&(snapshot.schemaVersion===SCENE_SCHEMA||snapshot.schemaVersion===2&&snapshot.languageExecution?.mode==='native-v1');
+}
+export function supportsClassificationReviewContract(task,session){
+  const policy=task?.classificationReviewPolicy;
+  if(policy!==undefined&&(policy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'))return false;
+  if(session===undefined)return true;
+  const rowPolicy=session.classificationReviewPolicy;
+  if(rowPolicy!==undefined&&(rowPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||session.scene!=='电商评论回复'))return false;
+  return policy===undefined||rowPolicy===policy;
+}
 export function canonical(value){
   if(Array.isArray(value))return `[${value.map(canonical).join(',')}]`;
   if(object(value))return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
@@ -283,9 +296,11 @@ export function validateWorkspaceInScope(state,catalog,previous=null,{authentica
   for(const task of state.tasks){
     if(scope&&!contextTaskIds.has(task.id))continue;
     try{validateTriageTask(task);}catch(error){fail(error.message);}
-    if(trustedReview)continue;
+    // Trusted review commands restrict what may change; they must still satisfy
+    // the same frozen parent contracts as a full save of the touched row.
+    if(!supportsSceneExecutionContract(task.executionSnapshot))fail('任务执行快照与依据不一致。');
     if(authenticateNewSnapshots&&task.mode==='manual'&&task.scene==='电商评论回复'&&!previous?.tasks.some(t=>t.id===task.id)&&task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY)fail('评价归类冻结口径无效。');
-    if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&(!scope||scope.sessionIds.has(row.id))&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
+    if(!supportsClassificationReviewContract(task)||state.sessions.some(row=>row.taskId===task.id&&(!scope||scope.sessionIds.has(row.id))&&!supportsClassificationReviewContract(task,row)))fail('评价归类冻结口径无效。');
     try{validateTaskLifecycle(task);}catch(error){fail(error.message);}
     if(task.ecReportMetadata!==undefined){try{validateEcReportMetadata(task.ecReportMetadata);}catch(error){fail(error.message);}if(task.mode!=='manual'||task.scene!=='电商评论回复'||!state.sessions.filter(row=>row.taskId===task.id).length||state.sessions.filter(row=>row.taskId===task.id).some(row=>!row.ecommerce?.systemSource))fail('批次报告信息仅适用于业务系统23列电商来源。');}
     if(authenticateNewSnapshots&&!previous?.tasks.some(row=>row.id===task.id)&&task.mode==='manual'&&state.sessions.some(row=>row.taskId===task.id&&row.ecommerce?.systemSource)&&task.ecReportMetadata===undefined)fail('新建系统电商任务必须冻结批次报告信息，允许文本留空。');

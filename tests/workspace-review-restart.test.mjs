@@ -17,10 +17,11 @@ const runtime=path.resolve(process.env.REVIEW_RUNTIME_ROOT||fileURLToPath(new UR
 const moduleAt=name=>import(pathToFileURL(path.join(runtime,name)).href);
 const {createWorkspaceStore}=await moduleAt('server/workspace-store.mjs');
 const {validateWorkspace}=await moduleAt('server/workspace-validation.mjs');
-const {createBusinessState,createImportedTask,confirmReview,refreshTask,saveReview}=await moduleAt('public/domain.mjs');
+const {createBusinessState,createImportedTask,confirmReview,refreshTask,saveReview,markPending}=await moduleAt('public/domain.mjs');
 const {inlineDrafts,saveInlineEcommerce}=await moduleAt('public/ecommerce-inline-review.mjs');
 const {DEFAULT_EFFECTIVE_REVIEW_POLICY,applyAIDecisions,deriveAIDecision,isAIFinal,returnToHumanReview}=await moduleAt('public/ai-triage.mjs');
 const {workspaceMutationScope,historicalReadOnlyMetadata}=await moduleAt('server/workspace-mutation-validation.mjs');
+const {SCENE_SCHEMA,SCENE_CONTRACT}=await moduleAt('public/scene-configuration.mjs');
 const scratch=fileURLToPath(new URL('../outputs/service01139-20261205/review-restart-tests/',import.meta.url));
 const at='2026-12-05T08:00:00Z';
 
@@ -130,6 +131,29 @@ for(const mutation of ['save','review-command'])test(`a row-only ${mutation} val
  await fs.writeFile(path.join(f.dataDir,'workspace.json'),JSON.stringify(document));await f.open();const loaded=await f.store.read(),state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic touched note';
  assert.throws(()=>validateWorkspace(state,loaded.catalog,loaded.state,{authenticateNewSnapshots:true}),/分级审核策略/);
  await assert.rejects(mutation==='save'?()=>save(f,state,'row-only-unsupported-policy'):()=>command(f,state.sessions[0].id,'pending',{notes:'Synthetic touched note'}),/分级审核策略/);assert.deepEqual(await f.store.read(),loaded);
+});
+
+const unsupportedContracts=[
+ ['classification policy',(task,row)=>{task.classificationReviewPolicy='synthetic-legacy-classification';row.classificationReviewPolicy=task.classificationReviewPolicy;},/评价归类冻结口径/],
+ ['classification association',(_task,row)=>{delete row.classificationReviewPolicy;},/评价归类冻结口径/],
+ ['explicit row classification policy',(task,row)=>{delete task.classificationReviewPolicy;row.classificationReviewPolicy='synthetic-legacy-classification';},/评价归类冻结口径/],
+ ['execution schema',task=>{task.executionSnapshot={schemaVersion:0,contract:SCENE_CONTRACT};},/任务执行快照/],
+ ['execution contract',task=>{task.executionSnapshot={schemaVersion:SCENE_SCHEMA,contract:'synthetic-legacy-scene'};},/任务执行快照/],
+];
+for(const [contract,change,error]of unsupportedContracts)for(const mutation of ['save','review-command'])for(const action of ['pending','confirm'])test(`${mutation} ${action} rejects an unsupported ${contract} even without a scene registry`,async t=>{
+ const f=await ecommerce(t);await f.store.close();const filename=path.join(f.dataDir,'workspace.json'),document=JSON.parse(await fs.readFile(filename,'utf8'));change(document.state.tasks[0],document.state.sessions[0]);
+ await fs.writeFile(filename,JSON.stringify(document));await f.open();const loaded=await f.store.read(),row=loaded.state.sessions[0],originalBytes=await fs.readFile(filename);assert.deepEqual(loaded.state,document.state);assert.equal(loaded.state.sceneConfigurations,undefined);assert.equal(row.review.status,'待审核');
+ const state=action==='pending'?markPending(loaded.state,row.id,'Synthetic pending review',at):saveInlineEcommerce(loaded.state,row.id,{},at,{confirm:true});
+ const write=mutation==='save'?()=>save(f,state,'unsupported-contract-write'):()=>command(f,row.id,action==='confirm'?'ecommerce':'pending',action==='confirm'?{confirm:true}:{notes:'Synthetic pending review'});
+ await assert.rejects(write,error);assert.deepEqual(await f.store.read(),loaded);assert.deepEqual(await fs.readFile(filename),originalBytes);
+});
+
+for(const mutation of ['save','review-command'])test(`${mutation} preserves supported missing classification markers through confirmation and restart`,async t=>{
+ const f=await ecommerce(t,{policy:{enabled:false}});await f.store.close();const filename=path.join(f.dataDir,'workspace.json'),document=JSON.parse(await fs.readFile(filename,'utf8'));
+ delete document.state.tasks[0].classificationReviewPolicy;delete document.state.sessions[0].classificationReviewPolicy;await fs.writeFile(filename,JSON.stringify(document));await f.open();const loaded=await f.store.read(),row=loaded.state.sessions[0];assert.deepEqual(loaded.state,document.state);assert.equal(loaded.state.tasks[0].executionSnapshot,undefined);
+ const confirmed=mutation==='save'?await save(f,saveInlineEcommerce(loaded.state,row.id,{},at,{confirm:true}),'legacy-markers-confirm'):await command(f,row.id,'ecommerce',{confirm:true});
+ assert.equal(confirmed.state.sessions[0].review.status,'已确认');assert.equal(confirmed.state.sessions[0].review.classification.schemaVersion,'rating-linked-v1');assert.equal(confirmed.state.tasks[0].classificationReviewPolicy,undefined);assert.equal(confirmed.state.sessions[0].classificationReviewPolicy,undefined);
+ await assertRestarted(f,confirmed);const reopened=await command(f,row.id,'reopen');assert.notEqual(reopened.state.sessions[0].review.status,'已确认');await assertRestarted(f,reopened);
 });
 
 test('narrow row scope retains task deletion, membership and cross-row evidence guards',async t=>{
