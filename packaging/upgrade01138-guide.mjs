@@ -1,17 +1,22 @@
+import {productVersion} from './version.mjs';
+
+// Retain the build entry point while taking the heading from the current version.
 export function upgradeGuide(lang){return lang==='en'?`
-0.11.38 — Legacy upgrade startup repair and readable import templates
-Stop distributing 0.11.36 / 0.11.37 for legacy workspace upgrades. Install this version directly over the existing installation; do not uninstall or delete business data. Reinstalling the affected old version cannot repair this data compatibility issue.
-Recognized legacy human confirmations are interpreted before current startup validation. Their original drafts, verdicts, sources and human history are preserved, with a separate system-upgrade compatibility audit and a complete pre-migration workspace backup. Reopening a review uses the current classification/reselection requirements; this is not a general validation bypass.
-Startup failures now preserve the initialization error, nested cause and stack (credentials redacted) in logs/startup-failure-*.json and logs/portable-startup.log. Use Open data directory in the desktop window to locate them.
-Download standard template follows the interface language. The data sheet has the supported 23 headers in row 1; reviews start at row 2. A separate Instructions sheet contains usage instructions and Chinese/English field aliases and is not imported. If your business export uses different column names, use AI-assisted import conversion instead.
-Acceptance: upgrade a synthetic 0.11.33 workspace containing old human confirmations directly; verify startup, preserved history, compatibility audit and pre-migration backup. Also check a current confirmed workspace, both review policies, repeat startup, English/Chinese template round-trip imports and installation-verification. Real frontline data and gateway behavior must be verified inside the intranet.
-The public EXE contains no API key. Existing model configuration is retained. Business criteria, model contracts and frozen historical tasks are unchanged.
+${productVersion} — Stable startup, restart-safe review and native Node connections
+Run the full installer directly over the existing installation. Do not uninstall first or delete the workspace. Setup preserves a verified pre-upgrade data snapshot and checks the installed file manifest; interrupted setup can be run again.
+Startup, backup, restore and automatic upgrades validate stored structure, references and hashes without recalculating historical judgments or creating human review history. Only confirmed records with an unsupported saved review contract remain read-only. Compatible records, including default-effective and B6-exempt tasks, remain available for human correction, return to human review and reopening after restart. Each explicit change validates the affected records and their frozen parent contracts; unrelated historical rows are preserved.
+The default engine is native-node. Its supervisor enables the Windows system certificate store. Model settings and Diagnostics retain an explicit spring-ai fallback with the bundled Java runtime; restart and test the connection after switching. Certificate, proxy and timeout messages are distinct. Do not disable certificate checks; PAC configuration is not itself an explicit proxy address.
+Startup errors retain the initialization cause and stack, with credentials removed, in logs/startup-failure-*.json and logs/portable-startup.log. Use Open data directory in the desktop window to locate these files.
+Download standard template follows the interface language: row 1 contains the 23 supported headers and reviews start at row 2. The separate Instructions sheet contains Chinese/English aliases and is not imported. Use AI-assisted import conversion when business exports have different headers.
+Acceptance: check the four historical version fixtures (0.11.24 / 0.11.30 / 0.11.33 / 0.11.38), repeated startup, backup/restore/automatic upgrade, human correction/return/reopen after restart, English/Chinese workflows, the two engine settings, and installation-verification. Business data, enterprise certificates, proxy/EDR behavior and real model results require intranet validation; local checks do not establish those results.
+The public EXE contains no API key. Existing model settings are retained. Business criteria, model contracts and frozen historical results are unchanged.
 `:`
-0.11.38 — 旧确认数据升级启动修复与导入模板双语化
-停止继续发放0.11.36／0.11.37用于存量工作区升级。直接覆盖安装本版，不卸载、不删除业务数据；重复安装旧版本不能解决本次数据兼容问题。
-启动时先识别旧版人工确认表达，再执行当前校验。原草稿、判定、来源与人工历史全部保留，另记system-upgrade兼容审计并生成完整迁移前工作区备份。重新审核后执行当前归类与重选要求，不普遍豁免校验。
-启动失败将初始化错误、底层cause和堆栈（凭据脱敏）保留在logs/startup-failure-*.json与logs/portable-startup.log；桌面窗口点击“打开数据目录”即可查找。
-下载标准模板随界面语言输出。数据页第1行为23列表头，第2行起填写评价；独立“填写说明”页含操作说明与中英字段对照，不作为评价导入。业务导出列名不同，请使用AI辅助导入转换。
-验收：含旧人工确认数据的合成0.11.33工作区直接升级，检查启动、原历史、兼容审计与迁移备份；复验当前版本已确认数据、两类审核策略、重复启动、中英文模板回传预检及installation-verification。真实一线数据与网关效果仍需内网复验。
-公开EXE不含API密钥，保留既有模型配置。业务判据、模型合同及历史任务冻结口径不变。
+${productVersion} — 启动稳定化、跨重启审核与Node直连
+直接运行完整安装包覆盖安装，不要先卸载，不要删除工作区。安装器保留经核验的升级前数据快照并检查安装文件清单；安装中断后可重跑同一安装包。
+启动、备份、恢复和自动升级检查存储结构、引用与哈希，不重算历史判定、不生成新的人工历史。仅保存的审核契约已不受支持的旧确认记录保持只读；当前兼容记录，包括默认生效和B6免审任务，跨重启后仍可人工改判、退回人工及重新打开审核。每次明确修改校验受影响记录及其冻结父任务契约，不连带改写未触碰的历史行。
+默认引擎为native-node，主管启用Windows系统证书库。模型设置与诊断保留显式spring-ai回退及随包Java；切换后须重启并测试连接。证书、代理与超时分别提示，不关闭证书校验；PAC配置不等于显式代理地址。
+启动异常保留初始化原因与堆栈，凭据脱敏后写入logs/startup-failure-*.json及logs/portable-startup.log；桌面窗口点击“打开数据目录”即可查找。
+下载标准模板随界面语言输出，第1行为23列支持表头，第2行起填写评价；独立“填写说明”页提供中英别名，不作为评价导入。业务导出列名不同时使用AI辅助导入转换。
+验收：覆盖0.11.24／0.11.30／0.11.33／0.11.38四版历史夹具、重复启动、备份/恢复/自动升级、跨重启改判/退回/reopen、中英文流程、两种引擎设置及installation-verification。真实业务数据、企业证书、代理/EDR与模型效果须在内网验证，本机检查不代表这些结果已通过。
+公开EXE不含API密钥，保留既有模型配置。业务判据、模型合同及历史结果冻结口径不变。
 `;}

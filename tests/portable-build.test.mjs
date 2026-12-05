@@ -60,6 +60,12 @@ test('stage-only build creates complete manifest without a ZIP or transfer parts
  assert.ok(manifest.files.some(file=>file.path==='public/ecommerce-columns.mjs'));
  assert.ok(!manifest.files.some(file=>/^data\/|^tests\/|\.secrets|\.env|ecommerce-sample\.mjs/.test(file.path)));
  const guide=await fs.readFile(path.join(info.root,'使用说明.txt'),'utf8');
+ for(const name of ['使用说明.txt','User Guide (English).txt','Read Me First.txt','验收自检清单.txt','Acceptance Checklist.txt']){
+  const text=await fs.readFile(path.join(info.root,name),'utf8');
+  assert.ok(text.trimStart().startsWith(releaseVersion+' —'),`${name} must start with the current product version`);
+  assert.doesNotMatch(text,/Recognized legacy human confirmations are interpreted before current startup validation|启动时先识别旧版人工确认表达/);
+  assert.match(text,/native-node/);assert.match(text,/spring-ai/);
+ }
  assert.doesNotMatch(guide,/虚构|样例|演示|分卷/);
  for(const phrase of ['V2.1-A','时效升级','其他四项V1','日历','试算','核对','123','准确率','不含密钥','原任务'])assert.ok(guide.includes(phrase),`使用说明缺少 ${phrase}`);
  assert.match(metadata.rules,/V2.1-A/);
