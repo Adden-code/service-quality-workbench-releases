@@ -80,10 +80,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopShortcut}"; Flags: checkedon
 [Files]
 ; Recovery runs trusted copies from THIS installer, not a possibly incomplete installation.
 Source: "{#PayloadDir}\runtime\node\node.exe"; Flags: dontcopy
-Source: "{#PayloadDir}\packaging\portable-launch.mjs"; Flags: dontcopy
-Source: "{#PayloadDir}\packaging\portable-runtime.mjs"; Flags: dontcopy
-Source: "{#PayloadDir}\packaging\startup-diagnostics.mjs"; Flags: dontcopy
-Source: "{#PayloadDir}\packaging\version.mjs"; Flags: dontcopy
+; Keep the stop helper's static ESM imports relative to its own trusted tree.
+Source: "{#PayloadDir}\packaging\portable-launch.mjs"; DestDir: "{tmp}\installer-runtime\packaging"; Flags: dontcopy
+Source: "{#PayloadDir}\packaging\portable-runtime.mjs"; DestDir: "{tmp}\installer-runtime\packaging"; Flags: dontcopy
+Source: "{#PayloadDir}\packaging\startup-diagnostics.mjs"; DestDir: "{tmp}\installer-runtime\packaging"; Flags: dontcopy
+Source: "{#PayloadDir}\packaging\version.mjs"; DestDir: "{tmp}\installer-runtime\packaging"; Flags: dontcopy
+Source: "{#PayloadDir}\server\execution-transport.mjs"; DestDir: "{tmp}\installer-runtime\server"; Flags: dontcopy
+Source: "{#PayloadDir}\public\model-transport-locale.mjs"; DestDir: "{tmp}\installer-runtime\public"; Flags: dontcopy
 Source: "{#PayloadDir}\packaging\installer-snapshot.mjs"; Flags: dontcopy
 Source: "{#PayloadDir}\QualityWorkbench.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\Microsoft.Web.WebView2.Core.dll"; Flags: dontcopy
@@ -250,16 +253,13 @@ begin
   ScriptPath := ExpandConstant('{app}\packaging\portable-launch.mjs');
   if UseBundledTools then begin
     ExtractTrustedOnce('node.exe');
-    ExtractTrustedOnce('portable-launch.mjs');
-    ExtractTrustedOnce('portable-runtime.mjs');
-    ExtractTrustedOnce('startup-diagnostics.mjs');
-    ExtractTrustedOnce('version.mjs');
+    ExtractTemporaryFiles('{tmp}\installer-runtime\*');
     ExtractTrustedOnce('QualityWorkbench.exe');
     ExtractTrustedOnce('Microsoft.Web.WebView2.Core.dll');
     ExtractTrustedOnce('Microsoft.Web.WebView2.WinForms.dll');
     ShellPath := ExpandConstant('{tmp}\QualityWorkbench.exe');
     NodePath := ExpandConstant('{tmp}\node.exe');
-    ScriptPath := ExpandConstant('{tmp}\portable-launch.mjs');
+    ScriptPath := ExpandConstant('{tmp}\installer-runtime\packaging\portable-launch.mjs');
   end;
   if FileExists(ShellPath) then begin
     if not Exec(ShellPath, '--exit-for-install --home "' + ExpandConstant('{app}') + '"', ExtractFileDir(ShellPath), SW_HIDE, ewWaitUntilTerminated, ResultCode) then begin
