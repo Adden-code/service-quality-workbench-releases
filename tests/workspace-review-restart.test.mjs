@@ -105,7 +105,7 @@ for(const taskPolicy of ['legacy','current'])test(`same-batch ${taskPolicy} task
 
 test('mutation scope includes actual changed rows and tasks, never every untouched sibling or queued task',()=>{
  const before={tasks:[{id:'T',status:'待审核'},{id:'OTHER'}],sessions:[{id:'OLD',taskId:'T'},{id:'CURRENT',taskId:'T'},{id:'OTHER-ROW',taskId:'OTHER'}],aiTaskQueue:{entries:[{taskId:'T'},{taskId:'OTHER'}]}},after=structuredClone(before);after.sessions[1].review={notes:'changed'};after.aiTaskQueue.changed=true;
- const scope=workspaceMutationScope(after,before,historicalReadOnlyMetadata(null));assert.deepEqual([...scope.taskIds],[]);assert.deepEqual([...scope.sessionIds],['CURRENT']);assert.equal(scope.scheduler,true);
+ const scope=workspaceMutationScope(after,before,historicalReadOnlyMetadata(null));assert.deepEqual([...scope.taskIds],[]);assert.deepEqual([...scope.sessionIds],['CURRENT']);assert.deepEqual([...scope.contextTaskIds],['T']);assert.equal(scope.scheduler,true);
 });
 
 for(const contract of ['review','scene'])test(`an explicit unsupported frozen ${contract} contract protects a confirmed non-ecommerce record`,async t=>{
@@ -122,6 +122,14 @@ test('an older structured non-ecommerce confirmation with a still-supported cont
  const f=await workspace(t),golden=fileURLToPath(new URL('./fixtures/historical-workspaces/0.11.24-unfinished/',import.meta.url));await f.store.close();await fs.cp(golden,f.dataDir,{recursive:true});await f.open();
  const before=await f.store.read(),id=before.state.sessions[0].id;assert.equal(before.state.tasks[0].reviewPolicy,undefined);
  const confirmed=await command(f,id,'confirm');await assertRestarted(f,confirmed);const reopened=await command(f,id,'reopen');assert.notEqual(reopened.state.sessions[0].review.status,'已确认');await assertRestarted(f,reopened);
+});
+
+for(const mutation of ['save','review-command'])test(`a row-only ${mutation} validates its frozen parent review contract without validating untouched siblings`,async t=>{
+ const f=await workspace(t),golden=fileURLToPath(new URL('./fixtures/historical-workspaces/0.11.38-unfinished/',import.meta.url));await f.store.close();await fs.cp(golden,f.dataDir,{recursive:true});
+ const document=JSON.parse(await fs.readFile(path.join(f.dataDir,'workspace.json'),'utf8')),policy={version:0,mode:'synthetic-legacy-finalized'};document.state.tasks[0].reviewPolicy=policy;for(const row of document.state.sessions)row.reviewPolicy=structuredClone(policy);
+ await fs.writeFile(path.join(f.dataDir,'workspace.json'),JSON.stringify(document));await f.open();const loaded=await f.store.read(),state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic touched note';
+ assert.throws(()=>validateWorkspace(state,loaded.catalog,loaded.state,{authenticateNewSnapshots:true}),/分级审核策略/);
+ await assert.rejects(mutation==='save'?()=>save(f,state,'row-only-unsupported-policy'):()=>command(f,state.sessions[0].id,'pending',{notes:'Synthetic touched note'}),/分级审核策略/);assert.deepEqual(await f.store.read(),loaded);
 });
 
 test('narrow row scope retains task deletion, membership and cross-row evidence guards',async t=>{

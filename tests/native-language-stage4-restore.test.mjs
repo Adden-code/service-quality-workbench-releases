@@ -44,7 +44,7 @@ for(const language of ['zh','en'])test('native '+language+' full backup restores
  }
 });
 
-test('compatibility-only restore preserves native history and still blocks unfinished native mutations',async t=>{
+for(const mutation of ['save','review-command'])test(`compatibility-only restore preserves native history and still blocks unfinished native mutations (${mutation})`,async t=>{
  const parent=path.resolve('../outputs/service-r39-stage4-20261125/restore-tests');await fs.mkdir(parent,{recursive:true});
  const base=await fs.mkdtemp(path.join(parent,'legacy-')),source=path.join(base,'source'),target=path.join(base,'target');let manager,store;
  t.after(async()=>{await store?.close();await manager?.close();await fs.rm(base,{recursive:true,force:true});});
@@ -55,5 +55,7 @@ test('compatibility-only restore preserves native history and still blocks unfin
  store=await createWorkspaceStore({dataDir:target});await store.save({baseRevision:0,mutationId:'empty',state:{schemaVersion:1,businessMigrationVersion:1,tasks:[],sessions:[],activity:[]},catalog:{schemaVersion:1,rules:[],policies:[],events:[]}});
  await manager.apply({staged,baseRevision:1,closeServices:()=>store.close(),openServices:async()=>{store=await createWorkspaceStore({dataDir:target});}});
  const loaded=await store.read();assert.deepEqual(loaded.state.tasks,decoded.document.state.tasks);assert.deepEqual(loaded.state.sessions,decoded.document.state.sessions);assert.deepEqual(loaded.historicalReadOnly.sessionIds,[]);
- const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic unfinished edit';await assert.rejects(store.save({baseRevision:loaded.revision,mutationId:'native-edit-without-interpreter',state,catalog:loaded.catalog}),{code:'NATIVE_LANGUAGE_STAGE_PENDING'});assert.deepEqual(await store.read(),loaded);
+ const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic unfinished edit';
+ const write=mutation==='save'?()=>store.save({baseRevision:loaded.revision,mutationId:'native-edit-without-interpreter',state,catalog:loaded.catalog}):()=>store.reviewCommand({sessionId:state.sessions[0].id,expected:JSON.stringify(loaded.state.sessions[0].review),mutationId:'native-command-without-interpreter',action:'pending',notes:'Synthetic unfinished edit',at:'2026-12-05T08:00:00Z'});
+ await assert.rejects(write,{code:'NATIVE_LANGUAGE_STAGE_PENDING'});assert.deepEqual(await store.read(),loaded);
 });

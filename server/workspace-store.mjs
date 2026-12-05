@@ -231,20 +231,23 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     const frozen=nativeMaterialCache.get(hash)||JSON.parse(await fsOps.readFile(path.join(directory,'language-materials',hash+'.json'),'utf8'));
     nativeExecutionContext(task,frozen);nativeMaterialCache.set(hash,frozen);return clone(frozen);
   }
-  async function checkSources(state,catalog){
-    await checkStoredSources(state,catalog);
-    const scope=workspaceMutationScope(state,document.state,historicalReadOnly);
-    for(const task of state.tasks||[])if(scope.taskIds.has(task.id)&&task.executionSnapshot?.languageExecution){
+  async function checkExecutionContexts(state,scope=workspaceMutationScope(state,document.state,historicalReadOnly)){
+    for(const task of state.tasks||[])if(scope.contextTaskIds.has(task.id)&&task.executionSnapshot?.languageExecution){
       if(nativeLanguageStage<2)languageError('NATIVE_LANGUAGE_STAGE_PENDING','Use a stage 2 or later interpreter for native task data.');
       await readNativeMaterial(task);
     }
+  }
+  async function checkSources(state,catalog){
+    await checkStoredSources(state,catalog);
+    const scope=workspaceMutationScope(state,document.state,historicalReadOnly);
+    await checkExecutionContexts(state,scope);
     const sceneSources=[...(state.sceneConfigurations||[]).flatMap(c=>c.sourceRefs||[]),...(state.scenePackageDrafts||[]).flatMap(d=>d.package?.configuration?.sourceRefs||[])];
     for(const expected of sceneSources){const saved=(await sourceRecord(expected.sha256)).metadata;if(saved.name!==expected.name||saved.size!==expected.size)throw new WorkspaceError('场景规则文档与归档原件不一致。');}
     for(const task of state.tasks)if(task.source){
       let source;try{source=(await sourceRecord(task.source.sha256)).metadata;}catch{throw new WorkspaceError('任务关联的原文件尚未保存或已损坏。');}
       if(task.source.size!==undefined&&task.source.size!==source.size)throw new WorkspaceError('任务原文件大小与已保存文件不一致。');
       if(task.source.name!==source.name)throw new WorkspaceError('任务原文件名称与已保存元数据不一致。');
-      if(scope.taskIds.has(task.id)&&task.cleaningReportSnapshot){
+      if(scope.contextTaskIds.has(task.id)&&task.cleaningReportSnapshot){
         const cacheKey=task.source.sha256+':'+digest(Buffer.from(canonical(task.cleaningReportSnapshot)));
         if(!validatedCleaningSources.has(cacheKey)){
           try{await validateCleaningSource(task.cleaningReportSnapshot,(await sourceRecord(task.source.sha256)).bytes,source);}catch(error){throw new WorkspaceError(error.message);}
@@ -257,7 +260,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       try{saved=(await sourceRecord(expected.sha256)).metadata;}catch{throw new WorkspaceError('规则关联的原文件尚未保存或已损坏。');}
       if(saved.size!==expected.size||saved.name!==expected.name)throw new WorkspaceError('规则来源与已保存原文件不一致。');
     }
-    await checkRawSources({...state,tasks:state.tasks.filter(t=>scope.taskIds.has(t.id))});
+    await checkRawSources({...state,tasks:state.tasks.filter(t=>scope.contextTaskIds.has(t.id))});
   }
   async function checkRawSources(state){
     for(const task of state.tasks.filter(task=>task.inputMode===RAW_INPUT_MODE)){
@@ -415,6 +418,7 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
       let state;try{state=applyReviewCommand(document.state,request);}catch(error){throw new WorkspaceError(error.message,400);}
       validateMutation(state,document.catalog,document.state,{trustedReview:true});
       if(state.ruleCalibrations?.records?.some(r=>r.enabled&&!r.invalidatedAt)){const monitored=monitorCalibrations(state);validateMutation(monitored,document.catalog,state,{trustedCalibration:true});state=monitored;}
+      await checkExecutionContexts(state);
       return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:request.mutationId,digest:fingerprint}]},{snapshot});
     });},
     migrateScenes(input){return serial(async()=>{

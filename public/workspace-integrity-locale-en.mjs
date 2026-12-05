@@ -58,6 +58,7 @@ export const WORKSPACE_INTEGRITY_EN=Object.freeze({
  '原文件元数据缺失或损坏。':'Source-file metadata is missing or damaged.',
  '原文件缺失或摘要、名称、大小不匹配。':'The source file is missing, or its hash, name or size does not match.',
  '历史已完成或已确认记录只读。原结论与审核历史已保留；需要重新检核时请新建重检任务。':'Historical completed or confirmed records are read-only. Original judgments and audit history are retained; create a new reinspection task to run current criteria.',
+ '历史确认记录使用旧审核契约，仅供只读追溯。原结论与审核历史已保留；需要重新检核时请新建重检任务。':'This historical confirmation uses a legacy review contract and is read-only. Original judgments and audit history are retained; create a new reinspection task to run current criteria.',
  '任务、规则或场景关联的原文件缺失或已损坏：{0}':'A source file referenced by a task, rule or scenario is missing or damaged: {0}',
  '原文件引用与已保存来源名称或大小不一致。':'The source reference does not match the saved name or size.',
  '任务状态':'Task status','审核状态':'Review status','目录规则':'Catalog rules','目录资料':'Catalog documents','冻结规则':'Frozen rules','冻结资料':'Frozen documents','冻结条款':'Frozen clauses','原文':'Source text','发言角色':'Speaker role','原会话标识':'Original record identifier','任务会话':'Task conversations','人工审核历史':'Human review history',

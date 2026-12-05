@@ -12,7 +12,7 @@ import {createCatalog} from '../public/catalog.mjs';
 import {createBasisSnapshot,referenceKey} from '../public/task-basis.mjs';
 import {parseRawInspectionResult,RAW_INSPECTION_PROMPT_VERSION} from '../server/raw-inspection.mjs';
 import {workflowDependencies} from '../server/workflow-contract.mjs';
-import {isAIFinal} from '../public/ai-triage.mjs';
+import {isAIFinal,returnToHumanReview} from '../public/ai-triage.mjs';
 import {createArkClient} from '../server/ark-client.mjs';
 import {createWorkflowTraceStore} from '../server/workflow-traces.mjs';
 const now='2026-11-12T10:00:00+08:00';
@@ -82,13 +82,16 @@ test('raw dependency fingerprints change with inspection cutoff, language, model
  const base={basis:task.basisSnapshot,inspectionAt:now,rawImportOptions:task.rawImportOptions,promptVersion:RAW_INSPECTION_PROMPT_VERSION,modelConfigFingerprint:'a'.repeat(64)},original=JSON.stringify(workflowDependencies(s,base));
  for(const update of [{inspectionAt:'2026-11-12T11:00:00+08:00'},{rawImportOptions:{...task.rawImportOptions,outputLanguage:'en'}},{modelConfigFingerprint:'b'.repeat(64)},{promptVersion:'synthetic-prompt-v2'},{basis:{...task.basisSnapshot,effectiveDate:'2026-11-13'}}])assert.notEqual(JSON.stringify(workflowDependencies(s,{...base,...update})),original);
 });
-test('sealed raw history preserves old derived cache fingerprints without recomputation and rejects writes',async t=>{
+test('raw AI-final history preserves old cache fingerprints on read and rejects explicit writes against mismatched caches',async t=>{
  const f=await fixture(t);await f.ai.start(f.taskId,'RAW-CACHE-VERIFY');await f.ai.waitForIdle();await f.ai.close();await f.store.close();
  const filename=path.join(f.dataDir,'workspace.json'),original=JSON.parse(await fs.readFile(filename,'utf8'));
  assert.equal(original.state.tasks[0].status,'已完成');
  for(const tamper of [doc=>{doc.state.tasks[0].aiQueue.rows[0].inputSha256='f'.repeat(64);},doc=>{doc.state.tasks[0].aiQueue.fingerprint='e'.repeat(64);}]){
   const doc=structuredClone(original);tamper(doc);await fs.writeFile(filename,JSON.stringify(doc));
-  const reopened=await createWorkspaceStore({dataDir:f.dataDir});try{const loaded=await reopened.read();assert.deepEqual(loaded.state,doc.state);const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic current edit';await assert.rejects(reopened.save({baseRevision:loaded.revision,mutationId:'edit-mismatched-cache',state,catalog:loaded.catalog}),{code:'HISTORICAL_RECORD_READ_ONLY'});assert.deepEqual(await reopened.read(),loaded);}finally{await reopened.close();}
+  const reopened=await createWorkspaceStore({dataDir:f.dataDir});try{const loaded=await reopened.read();assert.deepEqual(loaded.state,doc.state);assert.equal(loaded.state.sessions[0].review.status,'待审核');assert.deepEqual(loaded.historicalReadOnly.sessionIds,[]);
+   const state=structuredClone(loaded.state);state.sessions[0].review.notes='Synthetic current edit';await assert.rejects(reopened.save({baseRevision:loaded.revision,mutationId:'edit-mismatched-cache',state,catalog:loaded.catalog}),/原文.*缓存.*(?:指纹|摘要).*不一致/);
+   const returned=returnToHumanReview(loaded.state,{sessionIds:[loaded.state.sessions[0].id],reason:'Synthetic explicit review',reviewer:'Synthetic auditor',now:'2026-12-05T08:00:00Z'});await assert.rejects(reopened.save({baseRevision:loaded.revision,mutationId:'return-mismatched-cache',state:returned,catalog:loaded.catalog}),/原文.*缓存.*(?:指纹|摘要).*不一致/);assert.deepEqual(await reopened.read(),loaded);
+  }finally{await reopened.close();}
  }
 });
 

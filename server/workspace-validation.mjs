@@ -234,8 +234,9 @@ export function validateWorkspace(state,catalog,previous=null,options={}){
 // The store's mutation layer computes this dependency scope from committed state.
 // Public request data is never used as a scope. Direct validation stays strict.
 export function validateWorkspaceInScope(state,catalog,previous=null,{authenticateNewSnapshots=false,trustedAI=false,trustedLifecycle=false,trustedCalibration=false,trustedScene=false,trustedReview=false,trustedLanguage=false,allowNativeTaskCreation=false}={},scope=null){
-  const scopedState=scope?{...state,tasks:state.tasks.filter(t=>scope.taskIds.has(t.id))}:state;
-  const scopedPrevious=scope&&previous?{...previous,tasks:previous.tasks.filter(t=>scope.taskIds.has(t.id))}:previous;
+  const contextTaskIds=scope?.contextTaskIds??scope?.taskIds;
+  const scopedState=scope?{...state,tasks:state.tasks.filter(t=>contextTaskIds.has(t.id))}:state;
+  const scopedPrevious=scope&&previous?{...previous,tasks:previous.tasks.filter(t=>contextTaskIds.has(t.id))}:previous;
   validateLegacyConfirmations(state,previous);
   validateLanguageTransition(scopedState,scopedPrevious,{trustedLanguage,allowNativeTaskCreation});
   if(previous&&!trustedAI)for(const session of state.sessions||[]){const old=previous.sessions?.find(s=>s.id===session.id);if(!equal(session.nativeLanguageRetryHistory||[],old?.nativeLanguageRetryHistory||[]))fail('Native language retry history is server-owned and append-only.');}validateLanguageRegistry(state,previous,{trustedLanguage});
@@ -249,7 +250,7 @@ export function validateWorkspaceInScope(state,catalog,previous=null,{authentica
   if(state?.businessMigrationVersion!==undefined&&state.businessMigrationVersion!==1)fail('业务迁移版本无效。');
   if(state?.legacyDemoArchive!==undefined&&(!object(state.legacyDemoArchive)||state.legacyDemoArchive.schemaVersion!==1||state.businessMigrationVersion!==1))fail('历史演示归档版本无效。');
   if(!object(state)||state.schemaVersion!==1)fail('工作区 state.schemaVersion 必须为1。');
-  try{if(!trustedReview)validateSceneRegistry(scopedState,scopedPrevious,{trustedScene});}catch(error){fail(error.message);}
+  try{validateSceneRegistry(scopedState,scopedPrevious,{trustedScene});}catch(error){fail(error.message);}
   let scenarios;try{scenarios=validateScenarioRegistry(state);}catch(error){fail(error.message);}
   const knownScenes=new Set([...BUILTIN_SCENARIOS,...scenarios].map(config=>config.id));
   for(const record of [...catalog.rules,...catalog.policies])for(const id of record.sceneIds||[])if(!knownScenes.has(id))fail(`目录场景归属尚未注册：${id}。`);
@@ -280,7 +281,8 @@ export function validateWorkspaceInScope(state,catalog,previous=null,{authentica
   const taskIds=unique(state.tasks,'任务'),sessionIds=unique(state.sessions,'会话');unique(state.activity,'活动');
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   for(const task of state.tasks){
-    if(scope&&!scope.taskIds.has(task.id))continue;
+    if(scope&&!contextTaskIds.has(task.id))continue;
+    try{validateTriageTask(task);}catch(error){fail(error.message);}
     if(trustedReview)continue;
     if(authenticateNewSnapshots&&task.mode==='manual'&&task.scene==='电商评论回复'&&!previous?.tasks.some(t=>t.id===task.id)&&task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY)fail('评价归类冻结口径无效。');
     if(task.classificationReviewPolicy!==undefined&&(task.classificationReviewPolicy!==RATING_LINKED_CLASSIFICATION_POLICY||task.scene!=='电商评论回复'||state.sessions.some(row=>row.taskId===task.id&&(!scope||scope.sessionIds.has(row.id))&&row.classificationReviewPolicy!==task.classificationReviewPolicy)))fail('评价归类冻结口径无效。');
@@ -306,7 +308,6 @@ export function validateWorkspaceInScope(state,catalog,previous=null,{authentica
     if(task.mode!==undefined&&!['demo','manual'].includes(task.mode))fail('任务模式无效。');
     if(task.basisSnapshot!==undefined)validateSnapshot(task.basisSnapshot);
     if(task.mode==='manual'&&(!['not_run',...AI_TASK_QUEUE_STATUSES].includes(task.aiStatus)||!task.basisSnapshot))fail('业务任务必须保存依据快照及有效AI状态。');
-    try{validateTriageTask(task);}catch(error){fail(error.message);}
     if(task.mode==='manual'){
       const taskSessions=state.sessions.filter(session=>session.taskId===task.id),hasRaw=taskSessions.some(isRawTranscriptSession);
       if(task.inputMode!==undefined&&task.inputMode!==RAW_INPUT_MODE||hasRaw&&task.inputMode!==RAW_INPUT_MODE||!hasRaw&&(task.inputMode===RAW_INPUT_MODE||task.rawImportOptions!==undefined||task.evidenceContractVersion!==undefined||task.reinspectionOf!==undefined))fail('任务原文输入模式与逐行来源不一致。');

@@ -68,7 +68,9 @@ test('01139 resume continues unfinished rows after restart while retaining a con
  await f.ai.close();await f.store.close();const store=await createWorkspaceStore({dataDir:f.dir});let ai,calls=0;
  try{
   const {createAiService}=await import(url);ai=await createAiService({store,modelConfig:f.modelConfig,client:{inspect:async()=>{calls++;return result();}},maxAttempts:1});
-  assert.ok((await store.read()).historicalReadOnly.sessionIds.includes(row.id));await ai.resume(f.taskId);await ai.waitForIdle();const after=await store.read();assert.equal(ai.runtime().error,'');assert.equal(calls,1);assert.deepEqual(after.state.sessions.find(s=>s.id===row.id),original);assert.equal(after.state.tasks.find(t=>t.id===f.taskId).aiStatus,'completed');
+  assert.equal((await store.read()).historicalReadOnly.sessionIds.includes(row.id),false);await ai.resume(f.taskId);await ai.waitForIdle();const after=await store.read();assert.equal(ai.runtime().error,'');assert.equal(calls,1);assert.deepEqual(after.state.sessions.find(s=>s.id===row.id),original);assert.equal(after.state.tasks.find(t=>t.id===f.taskId).aiStatus,'completed');
+  await assert.rejects(store.updateAI(({state,catalog})=>{state.sessions.find(s=>s.id===row.id).aiResults[0].reason='Synthetic forbidden overwrite';return{state,catalog};}),/AI|不可改写/);assert.deepEqual(await store.read(),after);
+  const reopened=await store.reviewCommand({mutationId:'reopen-compatible-sibling',sessionId:row.id,action:'reopen',expected:JSON.stringify(original.review),at:new Date().toISOString()}),current=reopened.state.sessions.find(s=>s.id===row.id);assert.notEqual(current.review.status,'已确认');assert.deepEqual(current.aiResults,original.aiResults);assert.deepEqual(current.review.history,original.review.history);assert.equal(calls,1);
  }finally{await ai?.close();await store.close();}
 });
 

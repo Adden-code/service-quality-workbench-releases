@@ -8,7 +8,6 @@ import {createCatalog} from '../public/catalog.mjs';
 import {workspacePatch,mergeWorkspacePatch} from '../public/workspace-patch.mjs';
 import {createWorkspaceRestore} from '../server/workspace-restore.mjs';
 import {encodeWorkspaceArchive,decodeWorkspaceArchive} from '../server/workspace-archive.mjs';
-const afterRestart=view=>({...view,historicalReadOnly:{schemaVersion:1,taskIds:[],sessionIds:view.state.sessions.filter(s=>s.review.status==='已确认').map(s=>s.id),reason:'historical-final-record'}});
 
 async function setup(t,extra={}){
  const root=path.resolve('tests/.onboarding-scratch');await fs.mkdir(root,{recursive:true});const dataDir=await fs.mkdtemp(path.join(root,'feedback0114-'));
@@ -18,8 +17,11 @@ async function setup(t,extra={}){
 test('0114 split persistence restarts consistently, keeps migration original and exports portable backups',async t=>{
  const {store,dataDir,initial}=await setup(t,{storageMode:'sharded'});const root=JSON.parse(await fs.readFile(path.join(dataDir,'workspace.json'),'utf8'));
  assert.equal(root.storageFormat,'task-records-v1');assert.equal(typeof root.state,'string');await store.close();
- const restarted=await createWorkspaceStore({dataDir});t.after(()=>restarted.close());assert.deepEqual(await restarted.read(),afterRestart(initial));
+ const restarted=await createWorkspaceStore({dataDir});t.after(()=>restarted.close());assert.deepEqual(await restarted.read(),initial);
  const {encodeWorkspaceArchive,decodeWorkspaceArchive}=await import('../server/workspace-archive.mjs');const archive=decodeWorkspaceArchive((await encodeWorkspaceArchive(dataDir)).bytes);assert.deepEqual(archive.document.state,initial.state);
+ const confirmed=initial.state.sessions.find(s=>s.review.status==='已确认');assert.ok(confirmed);assert.equal(initial.historicalReadOnly.sessionIds.includes(confirmed.id),false);
+ await assert.rejects(restarted.updateAI(({state,catalog})=>{state.sessions.find(s=>s.id===confirmed.id).aiResults[0].reason='Synthetic forbidden overwrite';return{state,catalog};}),/演示|AI|不可/);assert.deepEqual(await restarted.read(),initial);
+ const reopened=await restarted.reviewCommand({sessionId:confirmed.id,expected:JSON.stringify(confirmed.review),mutationId:'reopen-compatible-persisted-review',action:'reopen',at:'2026-12-05T08:00:00Z'});assert.notEqual(reopened.state.sessions.find(s=>s.id===confirmed.id).review.status,'已确认');assert.deepEqual(reopened.state.sessions.find(s=>s.id===confirmed.id).aiResults,confirmed.aiResults);
 });
 test('0114 review command is idempotent, detects same-record conflicts and does not replace other reviews',async t=>{
  const {store,initial}=await setup(t);assert.equal(typeof store.reviewCommand,'function');
@@ -41,8 +43,8 @@ test('0114 shard migration preserves exact old bytes; a failed index commit cann
  let split=await createWorkspaceStore({dataDir,storageMode:'sharded',fsOps});t.after(()=>split.close());
  const backups=await fs.readdir(path.join(dataDir,'backups'));assert.ok((await Promise.all(backups.map(n=>fs.readFile(path.join(dataDir,'backups',n))))).some(b=>b.equals(original)));
  const session=initial.state.sessions.find(s=>s.review.status!=='已确认'),input={mutationId:'failing',sessionId:session.id,expected:JSON.stringify(session.review),action:'accept',at:'2026-11-17T08:00:00Z'};
- fail=true;await assert.rejects(split.reviewCommand(input),/未保存/);assert.deepEqual(await split.read(),afterRestart(initial));await split.close();fail=false;
- split=await createWorkspaceStore({dataDir});assert.deepEqual(await split.read(),afterRestart(initial));const changed=await split.reviewCommand(input);await split.close();split=await createWorkspaceStore({dataDir});assert.deepEqual(await split.read(),changed);
+ fail=true;await assert.rejects(split.reviewCommand(input),/未保存/);assert.deepEqual(await split.read(),initial);await split.close();fail=false;
+ split=await createWorkspaceStore({dataDir});assert.deepEqual(await split.read(),initial);const changed=await split.reviewCommand(input);await split.close();split=await createWorkspaceStore({dataDir});assert.deepEqual(await split.read(),changed);
 });
 
 test('0114 complete backup restores a split workspace and can roll back to the previous reviewed state',async t=>{

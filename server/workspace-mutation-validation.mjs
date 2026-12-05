@@ -56,7 +56,10 @@ export function workspaceMutationScope(state,previous,history){
  for(const task of state.tasks)if(!frozenTasks.has(task.id)&&!equal(task,oldTasks.get(task.id)))tasks.add(task.id);
  for(const session of state.sessions)if(!frozenSessions.has(session.id)&&!equal(session,oldSessions.get(session.id)))sessions.add(session.id);
  const scheduler=!equal(state.aiTaskQueue,previous?.aiTaskQueue);
- return {taskIds:tasks,sessionIds:sessions,scheduler};
+ // Parent contracts/source interpreters are dependencies of a row write, but
+ // their other rows are not part of this request's business-validation scope.
+ const contextTaskIds=new Set(tasks);for(const session of state.sessions)if(sessions.has(session.id))contextTaskIds.add(session.taskId);
+ return {taskIds:tasks,sessionIds:sessions,contextTaskIds,scheduler};
 }
 export function validateWorkspaceMutation(state,catalog,previous,options={},history=historicalReadOnlyMetadata(null)){
  // Preserve the specific readonly error even for an attempted structurally bad edit.
