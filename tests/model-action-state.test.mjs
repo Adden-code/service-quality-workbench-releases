@@ -8,10 +8,14 @@ import {taskStartSettings} from '../public/task-workbench.mjs';
 import {isDefaultEffectivePolicy} from '../public/ai-triage.mjs';
 
 const source=readFileSync(new URL('../public/app.mjs',import.meta.url),'utf8');
+const readinessBody=source.slice(source.indexOf('async function ensureModelReady(origin){'),source.indexOf('function importFlowExtraDialog(d){'));
+assert.match(readinessBody,/automaticConnectionStatus/);
 const actionBody=source.slice(source.indexOf('async function modelAction(action){'),source.indexOf('function scheduleWorkspacePoll(){'));
 assert.ok(actionBody.includes('submitModelSettings')&&actionBody.includes('async function runAiTask('));
 const factory=new Function('env','submitModelSettings','modelConnectionBadge','taskStartSettings',`
   let {dialog,ui,document,workspace,uiT,uiError,lockSaving,renderDialog,openModelSettings,crypto,state,adoptWorkspace,render,toast,reasonTranslations,isDefaultEffectivePolicy}=env;
+  const {automaticModelNote}=env;
+  ${readinessBody}
   ${actionBody}
   return{modelAction,runAiTask,getDialog:()=>dialog,replaceDialog:value=>{dialog=value;}};
 `);
@@ -42,7 +46,7 @@ function harness({input=values(),initial=config(),testModel,readModelConfig,save
     async saveModelConfig(changes){return saveModelConfig?saveModelConfig(changes):{...initial,...changes,connectionTested:false,connectionTestedAt:null};},
     async startAI(){starts++;return{};},
   };
-  api=factory({isDefaultEffectivePolicy,reasonTranslations:{configurationRecovered(){recoveries++;}},dialog:owner,ui,document:{getElementById:id=>nodes.get(id)||null},workspace,uiT:text=>text,uiError:error=>error?.message||String(error),lockSaving:value=>{locked=value;},renderDialog,openModelSettings:async()=>{opens++;},crypto:{randomUUID:()=> 'controlled-run'},state:{tasks:[{id:'task'}]},adoptWorkspace(){},render(){},toast(){}},submitModelSettings,modelUi.modelConnectionBadge,taskStartSettings);
+  api=factory({automaticModelNote:modelUi.automaticModelNote,isDefaultEffectivePolicy,reasonTranslations:{configurationRecovered(){recoveries++;}},dialog:owner,ui,document:{getElementById:id=>nodes.get(id)||null},workspace,uiT:text=>text,uiError:error=>error?.message||String(error),lockSaving:value=>{locked=value;},renderDialog,openModelSettings:async()=>{opens++;},crypto:{randomUUID:()=> 'controlled-run'},state:{tasks:[{id:'task'}]},adoptWorkspace(){},render(){},toast(){}},submitModelSettings,modelUi.modelConnectionBadge,taskStartSettings);
   return{api,owner,ui,nodes,renderDialog,inputValues:()=>Object.fromEntries(Object.entries(ids).map(([key,id])=>[key,nodes.get(id)?.value])),get visibleStatus(){return nodes.get('model-connection-status')?.innerHTML||html;},get html(){return html;},get renders(){return renders;},get tests(){return tests;},get reads(){return reads;},get starts(){return starts;},get opens(){return opens;},get recoveries(){return recoveries;},get locked(){return locked;}};
 }
 
@@ -69,6 +73,16 @@ test('dirty and invalid settings never send a connection test or overwrite the e
     const h=harness({input});await h.api.modelAction('model-test');assert.equal(h.tests,0);assert.equal(h.reads,0);assert.deepEqual(h.inputValues(),input);
     assert.match(h.nodes.get('model-error').textContent,/先保存|超时/);assert.equal(h.ui.modelConfig.connectionTested,true);
   }
+});
+test('a startup probe still pending at the first click starts no inspection and the next click can use the completed test',async()=>{
+  const pending={...config(),connectionTested:false,connectionTestedAt:null,automaticConnectionStatus:'testing'};
+  let current=pending;
+  const h=harness({initial:pending,readModelConfig:()=>structuredClone(current)});
+  await h.api.runAiTask('task');
+  assert.equal(h.starts,0);assert.equal(h.opens,0);
+  current={...config(),automaticConnectionStatus:'passed'};
+  await h.api.runAiTask('task');
+  assert.equal(h.reads,2);assert.equal(h.starts,1);assert.equal(h.tests,0);assert.equal(h.opens,0);
 });
 test('successful tests adopt the returned public configuration and permit AI start',async()=>{
   const confirmed={...config(),connectionTestedAt:'2026-11-10T10:00:00+08:00'},h=harness({testModel:async()=>({modelId:confirmed.model,config:confirmed})});
