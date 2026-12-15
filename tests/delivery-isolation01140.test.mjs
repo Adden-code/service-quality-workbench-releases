@@ -7,7 +7,22 @@ import {deliveryErrorReason} from '../public/delivery-translation-status.mjs';
 import {deliveryImpactView} from '../public/report-export-view.mjs';
 import {completeTranslationItems,verifiedTranslationItems} from '../server/translation-isolation.mjs';
 import {validateReportTranslationResult} from '../server/report-enrichment.mjs';
+import {planConsultationReport,mergeConsultationReport} from '../server/consultation-report-plan.mjs';
 
+test('01140 partial consultation highlights identify only the missing record',()=>{
+ const {snapshot}=sceneReportFixture('consultation',2);
+ snapshot.basis.dimensions=[];
+ for(const row of snapshot.records){
+  row.turns=[];
+  for(const judgment of row.final)judgment.verdict='Pass';
+ }
+ const plan=planConsultationReport(snapshot,'fake'),unit=plan.units.find(u=>u.kind==='caseHighlights');
+ assert.deepEqual(unit.recordIds,['SYN-1','SYN-2']);
+ const good={id:'SYN-1',score:4,commentary:'Good guidance',quote:'Synthetic'};
+ const result=mergeConsultationReport(snapshot,{status:'completed_with_warnings',units:[{...unit,status:'failed',partialResult:true,errorCode:'invalid_output'}]},plan,new Map([[unit.id,{cases:[good],partial:{missingIds:['SYN-2']}}]]));
+ assert.deepEqual(result.excellentCases,[good]);
+ assert.deepEqual(result.warnings.find(w=>w.kind==='caseHighlights').recordIds,['SYN-2']);
+});
 for(const lang of ['zh','en'])for(const engine of ['ecommerce','consultation']){
  test('01140 '+lang+' '+engine+' missing text is labelled next to the original without suppressing adjacent translations',async()=>{
   const {snapshot,enrichment}=sceneReportFixture(engine,3),ec=engine==='ecommerce';
@@ -22,7 +37,9 @@ for(const lang of ['zh','en'])for(const engine of ['ecommerce','consultation']){
   const sheets=await readXlsx(await buildSceneDeliveryXlsx(snapshot,enrichment,{language:lang}));
   const detail=Object.values(sheets)[0],label=lang==='en'?'Translation needed':'待补译';
   assert.match(html,/Produk &lt;sintetis&gt; belum sampai &amp; resi kosong\./);
-  assert.ok(html.includes(label));assert.ok(!html.includes('<sintetis>'));
+  assert.ok(html.includes(label));
+  assert.ok(html.includes(lang==='en'?'Quote 1 ·':'引文 1 ·'));
+  assert.ok(html.includes(lang==='en'?'Covered rules':'覆盖规则'));assert.ok(!html.includes('<sintetis>'));
   const marked=detail.slice(2).flat().filter(value=>String(value).includes(label));
   assert.equal(marked.length,1,JSON.stringify(detail[2]));
   assert.ok(marked[0].includes(original));

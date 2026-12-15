@@ -98,7 +98,7 @@ test('translation and analysis failures remain explicit and long text is retaine
  const f=fixture({ruleCount:17});complete(f.state);const s=snapshot(f),long='完整长译文🙂'.repeat(9000),before=JSON.stringify(s);
  const e={translations:{'s-1':{conversation:{status:'translated',text:long}}},consultationAnalysis:{'s-1':{status:'failed'}}};
  const bytes=await api.buildConsultationDeliveryXlsx(s,e),tables=await readXlsx(bytes),main=tables['检核明细'];const key=main[1][3].match(/长文本留存：(TEXT-\d+)/)?.[1];assert.ok(key);const reconstructed=tables['长文本留存'].slice(1).filter(row=>row[0]===key).map(row=>row[3]).join('');assert.equal(reconstructed.length,long.length);const mismatch=Array.from({length:long.length},(_,index)=>index).find(index=>long[index]!==reconstructed[index]);assert.equal(mismatch,undefined,'continuation text must reconstruct exactly without replacing a split Unicode surrogate');assert.match(main[1][8],/失败/);assert.equal(JSON.stringify(s),before);
- const failed=await readXlsx(await api.buildConsultationDeliveryXlsx(s,{translations:{'s-1':{conversation:{status:'failed',text:'假成功'}}}}));assert.equal(failed['检核明细'][1][3],'');assert.ok(failed['口径说明'].some(row=>row[0]==='翻译失败文本（去重）'&&row[1]==='1'));assert.match(failed['检核明细'][1][8],/未完成/);
+ const failed=await readXlsx(await api.buildConsultationDeliveryXlsx(s,{translations:{'s-1':{conversation:{status:'failed',text:'假成功'}}}}));assert.equal(failed['检核明细'][1][3],'[待补译 · 原文]\n'+s.records.find(r=>r.id==='s-1').conversation);assert.ok(failed['口径说明'].some(row=>row[0]==='翻译失败文本（去重）'&&row[1]==='1'));assert.match(failed['检核明细'][1][8],/未完成/);
 });
 
 test('source header below row1 never causes fabricated source data rows or duplicated row IDs',async()=>{

@@ -124,7 +124,7 @@ export function mergeConsultationReport(snapshot,job,prepared,outputs){
    const id=unit.recordIds[0];let result;if(output){try{result=validateScenarioFieldsResult(output,scenarioInput(snapshot,records.find(record=>record.id===id)));}catch{storage();}}
    scenarioFields[id]=result?{status:'completed',fields:clone(result.fields)}:{status:unit.status==='failed'?'failed':'pending',...(unit.errorCode?{errorCode:unit.errorCode}:{})};
   }else if(unit.kind==='consultationIssues'&&output){if(!Array.isArray(output.clusters))storage();clusters.push(...output.clusters.map(cluster=>({...clone(cluster),category:unit.category,ruleId:unit.category,...(hasReportClusterPolicy(snapshot)?{sourceUnitId:unit.id}:{})})));}
-  if(unit.status==='failed')warnings.push({kind:unit.kind,code:unit.errorCode||'provider_error',message:unit.error||'本节点未完成，内容已保留待重试。',recordIds:unit.recordIds?[...unit.recordIds]:[...new Set(unit.itemIds.flatMap(id=>prepared.translations.get(id).refs.map(ref=>ref.recordId)))]});
+  if(unit.status==='failed')warnings.push({kind:unit.kind,code:unit.errorCode||'provider_error',message:unit.error||'本节点未完成，内容已保留待重试。',recordIds:output?.partial?.missingIds?.length?[...output.partial.missingIds]:unit.recordIds?[...unit.recordIds]:[...new Set(unit.itemIds.flatMap(id=>prepared.translations.get(id).refs.map(ref=>ref.recordId)))]});
  }
  if(consultationTaxonomyMissing(snapshot))warnings.push({kind:'configuration',code:'taxonomy_not_configured',message:'未配置分类体系；意图列保留配置提示，其它分析正常生成。',recordIds:records.map(record=>record.id)});
  if(unverifiedRoleEvidence(snapshot))warnings.push({kind:'roleEvidence',code:'conversation_roles_unverified',message:isRawReport(snapshot)?rawReportNotices(snapshot)[0]:roleEvidenceNotice(),recordIds:records.map(record=>record.id)});

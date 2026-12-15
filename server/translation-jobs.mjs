@@ -83,14 +83,25 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
    const key=job.id+'/'+unit.id;let saved=await files.result(job.id,unit.id);
    const input=unitInput(job,unit,prepared);
    if(saved&&saved.sha256===unit.rejectedResultSha256){
-    // An old envelope may contain a single invalid English value. On explicit
-    // retry seed a partial checkpoint only from revalidated, source-bound items.
-    const valid=verifiedTranslationItems(saved.value,input,validateOutput);
-    outputs.delete(key);saved=null;
-    if(valid.size)outputs.set(key,{partial:true,items:[...valid.values()]});
+    // Read the verified siblings without replacing the old file. A different
+    // in-memory result may already be a completed repair whose write failed.
+    const memory=outputs.get(key);
+    if(!memory||translationHash(memory)===saved.sha256){
+     unit.partialResult=verifiedTranslationItems(saved.value,input,validateOutput).size>0;
+     unit.resultSha256=saved.sha256;outputs.set(key,saved.value);
+     if(unit.status==='running')unit.status='pending';
+     continue;
+    }
+    saved=null;
    }
    if(!saved&&outputs.has(key)){const value=outputs.get(key);try{validateOutput({items:value.items},value.partial?{...input,items:input.items.filter(i=>value.items.some(o=>o.id===i.id))}:input);}catch{throw translationStorageError();}saved={value,sha256:await files.saveResult(job.id,unit.id,value)};}
-   if(saved?.value?.partial===true){const inputSubset={...input,items:input.items.filter(i=>saved.value.items?.some(o=>o.id===i.id))};validateOutput({items:saved.value.items},inputSubset);unit.partialResult=true;unit.resultSha256=saved.sha256;outputs.set(key,saved.value);for(const item of saved.value.items)await files.putCache(prepared.segments.get(item.id).key,{translation:item.translation,isTargetLanguage:item.isTargetLanguage,detectedLanguage:item.detectedLanguage});if(unit.status==='running')unit.status='pending';continue;}
+   if(saved?.value?.partial===true){
+    const valid=verifiedTranslationItems(saved.value,input,validateOutput);
+    unit.partialResult=valid.size>0;unit.resultSha256=saved.sha256;outputs.set(key,saved.value);
+    for(const item of valid.values())await files.putCache(prepared.segments.get(item.id).key,{translation:item.translation,isTargetLanguage:item.isTargetLanguage,detectedLanguage:item.detectedLanguage});
+    if(unit.status==='running')unit.status='pending';
+    continue;
+   }
    if(saved){
     try{validateOutput(saved.value,input);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;unit.rejectedResultSha256=saved.sha256;rejectSavedOutput(unit);outputs.delete(key);continue;}
     let detail=unit.attempts?await files.attempt(job.id,unit.id,unit.attempts):null;

@@ -44,7 +44,7 @@ function translatedExcerpt(enrichment,record,turn,targetLang){
   if(targetLang==='en'&&['same','translated'].includes(value?.status)&&!reusableEnglishBaseTranslation(turn.text,value))return'<p class="missing" data-translation-status="failed"><span class="translation-label">译：</span>[Translation failed]</p>';
   if(value?.status==='same')return`<p class="translation" data-translation-status="same"><span class="translation-label">译：</span>${targetLang==='en'?e(turn.text):'（同原文）'}</p>`;
   if(value?.status==='translated'&&typeof value.text==='string'&&value.text.trim())return`<p class="translation" data-translation-status="translated"><span class="translation-label">译：</span>${e(value.text)}</p>`;
-  return`<p class="missing" data-translation-status="${value?.status==='failed'?'failed':'pending'}"><span class="translation-label">待补译：</span>${value?.status==='failed'?'译文缺失（翻译失败）':'译文缺失（尚未完成）'}</p>`;
+  return`<p class="missing" data-translation-status="${value?.status==='failed'?'failed':'pending'}"><span class="translation-label">译：</span>待补译 · ${value?.status==='failed'?'译文缺失（翻译失败）':'译文缺失（尚未完成）'}</p>`;
 }
 function clusters(snapshot,enrichment){
   const records=new Map(snapshot.records.map(record=>[record.id,record])),groups=[],seenByCategory=new Map();

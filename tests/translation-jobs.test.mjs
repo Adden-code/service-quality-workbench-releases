@@ -59,7 +59,7 @@ test('01123 a saved translated Chinese result and matching cache are rejected, a
  const calls=f.calls.length;await f.restart();const invalid=await f.service.getResult(id);assert.equal(invalid.job.status,'completed_with_warnings');assert.ok(invalid.translations.every(item=>item.status==='failed'));assert.equal(f.calls.length,calls);
  await f.service.retry(id);await f.service.waitForIdle();const recovered=await f.service.getResult(id);assert.equal(recovered.job.status,'completed');assert.ok(f.calls.length>calls);assert.ok(recovered.translations.every(item=>item.status==='translated'&&!item.text.includes('客户')));assert.equal(recovered.sourceSnapshot.fields[0].text,'客户需要产品信息。');
 });
-test('01140 revalidating an old English translation keeps valid siblings even when the cache is unavailable',async t=>{
+for(const partial of [false,true])test('01140 revalidating an old '+(partial?'partial':'complete')+' English translation keeps valid siblings even when the cache is unavailable',async t=>{
  const f=await fixture(t),id='partially-invalid-legacy';
  await f.service.create({jobId:id,source,targetLang:'en'});await f.service.waitForIdle();await f.service.close();
  const {translationHash}=await import('../server/translation-source.mjs');
@@ -67,6 +67,7 @@ test('01140 revalidating an old English translation keeps valid siblings even wh
  const job=JSON.parse(await fs.readFile(file,'utf8')),unit=job.units.find(u=>u.itemIds.length>1);
  const pathToUnit=path.join(dir,unit.id+'.json'),envelope=JSON.parse(await fs.readFile(pathToUnit,'utf8'));
  const bad=envelope.value.items[0];bad.translation='Bad 旧译文';
+ if(partial){envelope.value.partial=true;unit.partialResult=true;unit.status='failed';unit.errorCode='invalid_output';job.status='completed_with_warnings';}
  envelope.sha256=unit.resultSha256=translationHash(envelope.value);
  await fs.writeFile(pathToUnit,JSON.stringify(envelope));await fs.writeFile(file,JSON.stringify(job));
  await fs.rename(path.join(f.dir,'translation-cache'),path.join(f.dir,'saved-cache'));
