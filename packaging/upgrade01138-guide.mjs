@@ -2,8 +2,9 @@ import {productVersion} from './version.mjs';
 
 // Retain the build entry point while taking the heading from the current version.
 export function upgradeGuide(lang){return lang==='en'?`
-${productVersion} — Ecommerce details and AI quality data
-Startup tests the saved model automatically when credentials are available or authentication is disabled. Wait for the connection check to pass. If it fails, check the model settings and retry. A fresh installation still needs your own key for authenticated services.
+${productVersion} — AI quality metrics and startup connection retries
+Check Effective sessions and Effective rate for current outcomes, including results released after review. Output repair counts sessions blocked for a repair review. The last columns retain broader repair traces, including quote location fixes. EC-TIME needs no quotes and shows N/A. The evidence rate excludes program decisions.
+Startup tests the saved model automatically when credentials are available or authentication is disabled. You can use the workspace while the connection check runs. After a failure, the app retries after 5 seconds and, if needed, again 10 seconds later. After three failed attempts, check your network and model settings and select Test connection. A fresh installation still needs your own key for authenticated services.
 Confirm all five verifies the saved conversation and all five judgments before showing success. If the workspace changed, reload it, check the current row and confirm again. If the response was lost, use Retry save to check the same submission.
 Every review is inspected in its original language. A missing translation does not change the decision. Look for "Translation needed" next to the original and select Retry missing items to fill gaps. Saved translations are reused. Affected source rows and analysis failures appear on the export page.
 The default ecommerce file contains Inspection details and Field Guide. Compare AI initial and Current side by side for five checks and three classification fields. Use header names for lookup. For the existing audit sheets, select the separate full audit file and download it for internal use. Match Inspection task ID and Original conversation ID with Result provenance. After changes, export current results or generate an updated delivery. Saved reports retain their original snapshot.
@@ -16,8 +17,9 @@ Download standard template follows the interface language: row 1 contains the 23
 Acceptance: check the four historical version fixtures (0.11.24 / 0.11.30 / 0.11.33 / 0.11.38), repeated startup, backup/restore/automatic upgrade, human correction/return/reopen after restart, English/Chinese workflows, the two engine settings, and installation-verification. Business data, enterprise certificates, proxy/EDR behavior and real model results require intranet validation; local checks do not establish those results.
 The public EXE contains no API key. Existing model settings are retained. Business criteria, model contracts and frozen historical results are unchanged.
 `:`
-${productVersion} — 电商明细精简与 AI 质量数据导出
-启动时自动测试本机已保存且凭据可用或无需鉴权的模型。测试通过即可检核。若失败，请核对模型设置后重新测试。首次使用需要鉴权的服务仍需填写自己的密钥。
+${productVersion} — AI 质量统计与启动连接重试
+查看生效会话数和生效率时，已含人工处理后生效的会话。修复需复核只统计因输出修复而阻断的会话。表尾保留包含引文定位修复在内的修复留痕统计。回复时效等程序判定无需引文，显示不适用并排除在证据核验通过率分母之外。
+启动时自动测试本机已保存且凭据可用或无需鉴权的模型。连接测试在后台进行。首次失败后等待 5 秒重试，仍失败再等 10 秒重试。三次均失败时请检查网络和模型设置，点击“测试连接”。首次使用需要鉴权的服务仍需填写自己的密钥。
 确认五项后，工作台核对保存的会话及五项记录，再提示成功。版本冲突时，重新加载工作区并核对本条记录后再确认。若未收到可靠回执，点击“重试保存”核对同一笔提交。
 所有语种均按原文检核。翻译失败不改变质检结论。明细和案例会保留原文并标注“待补译”。结果导出页列出受影响的原表行与分析缺失原因，点击“重试缺失项”可补齐缺失内容，已成功的译文会复用。
 电商 Excel 默认仅含“检核明细”和“字段说明”。五项检核和三个归类字段并排显示 AI 初判与现行结论，请按列名读取。需要查阅完整审计时，勾选后单独下载审计文件，按任务 ID 和原会话 ID 对照“判定来源与分流”。人工改判后可按当前结果重新导出明细，或重新生成交付物。旧报告保留原快照。

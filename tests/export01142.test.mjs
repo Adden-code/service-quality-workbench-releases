@@ -115,7 +115,8 @@ test('01142 classification pairs, changed subtype and voice, review and repair c
  assert.equal(find(byItem,'改判率',byItem.findIndex(r=>r[0]==='TYPE')),'0');
  assert.equal(find(session,'初始阻断'),'是');
  assert.equal(find(session,'当前待人工'),'否');
- assert.equal(find(quality['按批次'],'修复率'),'1');
+ assert.equal(find(quality['按批次'],'修复留痕率'),'1');
+ assert.equal(find(quality['按批次'],'生效率'),'1');
  assert.equal(find(quality['置信度分布'],'AI结果'),'6');
 });
 test('01142 multi-task scope is inclusive, excludes voids, never guesses a missing engine, no inference or HTTP writes',async()=>{

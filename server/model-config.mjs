@@ -148,9 +148,11 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
         throw error;
       }
       saved=next;
-      const token=randomUUID();pendingTests.set(token,{binding:binding(),generation:++testGeneration});
+      pendingTests.get(automaticTestToken)?.cancellation?.abort();
+      const token=randomUUID(),cancellation=automatic?new AbortController():null;
+      pendingTests.set(token,{binding:binding(),generation:++testGeneration,cancellation});
       automaticTestToken=automatic?token:null;automaticConnectionStatus=automatic?'testing':null;
-      return {token,config:privateConfig()};
+      return {token,config:privateConfig(),...(automatic?{signal:cancellation.signal}:{})};
     });},
     finishConnectionTest(token,success){return serial(async()=>{
       const pending=pendingTests.get(token);pendingTests.delete(token);
@@ -174,8 +176,13 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
           if(typeof encrypted!=='string'||!encrypted||encrypted.length>60000||encrypted===changes.apiKey)throw cryptoError();
           next.apiKeyCiphertext=encrypted;nextKey=changes.apiKey;
         }
-        if(JSON.stringify(modelConfigSnapshot(next))!==JSON.stringify(modelConfigSnapshot(saved))||next.apiKeyCiphertext!==saved.apiKeyCiphertext){next.connectionTest=null;delete next.factoryProvisioning;automaticConnectionStatus=null;automaticTestToken=null;testGeneration++;pendingTests.clear();}
+        const changed=JSON.stringify(modelConfigSnapshot(next))!==JSON.stringify(modelConfigSnapshot(saved))||next.apiKeyCiphertext!==saved.apiKeyCiphertext;
+        if(changed){next.connectionTest=null;delete next.factoryProvisioning;}
         try{await atomicSave(filename,next);}catch(error){throw error instanceof ModelConfigError?error:storageError();}
+        if(changed){
+          pendingTests.get(automaticTestToken)?.cancellation?.abort();
+          automaticConnectionStatus=null;automaticTestToken=null;testGeneration++;pendingTests.clear();
+        }
         saved=next;savedKey=nextKey;return publicConfig();
       });
       queue=operation.catch(()=>{});return operation;

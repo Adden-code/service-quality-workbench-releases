@@ -1,6 +1,6 @@
 // Explicit templates and canonical status labels used only for UI display.
 export const UI_EXTRA_EN=Object.freeze({
-  '正在自动测试已保存的模型连接。通过后即可开始 AI 质检。':'Testing the saved model connection. AI inspection will be available once the test passes.',
+  '正在测试已保存的模型连接。若连接失败，系统会在 5 秒后、再过 10 秒各重试一次。测试通过后即可开始 AI 质检。':'Testing the saved model connection. If needed, the app will retry after 5 seconds and again 10 seconds later. You can start AI inspection once the test passes.',
   '模型自动连接测试失败。请检查网络与模型设置，再点击“测试连接”。':'The automatic model connection test failed. Check your network and model settings, then select Test connection.',
   '模型连接已自动验证，可以开始 AI 质检。':'Model connection verified automatically. You can start AI inspection.',
   '工作区版本已更新，五项未确认。请重新加载工作区，核对本条记录后再确认。':'The workspace changed. The five checks were not confirmed. Reload the workspace, review this record and confirm again.',

@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {readFile} from 'node:fs/promises';
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {factoryModelDefaults} from '../public/factory-model.mjs';
@@ -27,9 +28,31 @@ export async function readModelBootstrap(filename){
   if(bytes.length>16384)throw Object.assign(new Error('Invalid internal model preset size.'),{code:'MODEL_BOOTSTRAP_INVALID'});
   try{return openModelBootstrap(JSON.parse(bytes.toString('utf8')));}catch{throw Object.assign(new Error('The internal model preset is invalid. Reinstall the internal package.'),{code:'MODEL_BOOTSTRAP_INVALID'});}
 }
+// A single test token and settings generation cover the whole startup probe.
+// Only gateway attempts retry. A manual probe, reconfiguration or shutdown wins.
+const startupBackoffMs=[5000,10000];
 export async function testFactoryModelConnection(config,client,{signal,startup=false}={}){
   if(!(startup?config.needsStartupConnectionTest?.():config.needsFactoryConnectionTest?.()))return;
-  let pending;
-  try{pending=await config.beginConnectionTest({automatic:true,startup});if(!pending)return;await client.test({config:pending.config,signal});if(signal?.aborted)throw Error('cancelled');await config.finishConnectionTest(pending.token,true);config.setAutomaticConnectionStatus('passed',pending.token);}
-  catch(error){if(pending){await config.finishConnectionTest(pending.token,false);config.setAutomaticConnectionStatus(signal?.aborted?'cancelled':'failed',pending.token);}}
+  const pending=await config.beginConnectionTest({automatic:true,startup});
+  if(!pending)return;
+  const active=AbortSignal.any([signal,pending.signal].filter(Boolean));
+  const backoff=startup?startupBackoffMs:[];
+  try{
+    for(let attempt=0;;attempt++){
+      active.throwIfAborted();
+      try{
+        await client.test({config:pending.config,signal:active});
+        break;
+      }catch(error){
+        if(active.aborted||attempt>=backoff.length)throw error;
+        await delay(backoff[attempt],undefined,{signal:active});
+      }
+    }
+    active.throwIfAborted();
+    await config.finishConnectionTest(pending.token,true);
+    config.setAutomaticConnectionStatus('passed',pending.token);
+  }catch{
+    await config.finishConnectionTest(pending.token,false);
+    config.setAutomaticConnectionStatus(active.aborted?'cancelled':'failed',pending.token);
+  }
 }

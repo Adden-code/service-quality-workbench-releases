@@ -31,7 +31,7 @@ export function modelConnectionBadge(dialog={}){
   return badge(dialog.config?.connectionTested?'当前连接已测试通过':'当前连接尚未测试',dialog.config?.connectionTested?'success':'warning');
 }
 export function automaticModelNote(config){
-  const label={testing:'正在自动测试已保存的模型连接。通过后即可开始 AI 质检。',failed:'模型自动连接测试失败。请检查网络与模型设置，再点击“测试连接”。',passed:'模型连接已自动验证，可以开始 AI 质检。'}[config?.automaticConnectionStatus];
+  const label={testing:'正在测试已保存的模型连接。若连接失败，系统会在 5 秒后、再过 10 秒各重试一次。测试通过后即可开始 AI 质检。',failed:'模型自动连接测试失败。请检查网络与模型设置，再点击“测试连接”。',passed:'模型连接已自动验证，可以开始 AI 质检。'}[config?.automaticConnectionStatus];
   return label?uiT(label):'';
 }
 export function modelDialog(dialog={}){
