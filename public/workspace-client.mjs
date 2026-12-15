@@ -1,3 +1,4 @@
+import {acknowledgedConfirmation,fiveCheckConfirmation} from './ec-confirmation.mjs';
 import {createWorkspaceDecoder} from './workspace-decoder.mjs';
 import {workspaceReadBudget} from './workspace-read-budget.mjs';
 import {mergeWorkspacePatch,workspacePatch} from './workspace-patch.mjs';
@@ -63,9 +64,13 @@ export function createWorkspaceClient({fetchImpl=globalThis.fetch,storage=null,t
     if(!record)throw new Error('没有等待重试的保存。');
     try{
       const value=await request(record.url||'/api/workspace',{method:record.url?'POST':'PUT',headers:{'Content-Type':'application/json','X-Workspace-Token':acknowledged.token},body:record.body});
-      if(!value.patch&&!value.unchanged)documentCheck(value);pending=null;conflicted=false;return adopt(value);
+      if(!value.patch&&!value.unchanged)documentCheck(value);
+      if(record.confirmation&&!acknowledgedConfirmation(value,record.confirmation))throw new Error('Confirmation receipt did not match the submitted session');
+      const saved=adopt(value);
+      pending=null;conflicted=false;return saved;
     }catch(error){
       if(error.status){pending=null;if(error.status===409)conflicted=true;throw error;}
+      if(record.confirmation)throw failure('尚未核实五项是否已写入，编辑内容已保留。请点击“重试保存”核对本次提交。');
       throw failure('本次保存结果未确认，请先重试保存；原编辑内容仍保留。');
     }
   }
@@ -108,7 +113,15 @@ export function createWorkspaceClient({fetchImpl=globalThis.fetch,storage=null,t
       }
     });},
     get supportsReviewCommands(){return acknowledged?.reviewCommands===true;},
-    reviewCommand(input){return serial(async()=>{ensureWritable();const session=acknowledged.state.sessions.find(s=>s.id===input.sessionId);if(!session)throw new Error('会话不存在。');pending={url:'/api/review',body:JSON.stringify({...input,mutationId:mutationId(),baseRevision:acknowledged.revision,expected:JSON.stringify(session.review),expectedAI:JSON.stringify({aiResults:session.aiResults,aiExecution:session.aiExecution,aiDecision:session.aiDecision,sceneCapabilities:session.sceneCapabilities})})};return sendPending();});},
+    reviewCommand(input){return serial(async()=>{
+      ensureWritable();
+      const session=acknowledged.state.sessions.find(s=>s.id===input.sessionId);
+      if(!session)throw new Error('会话不存在。');
+      const body=JSON.stringify({...input,mutationId:mutationId(),baseRevision:acknowledged.revision,
+        expected:JSON.stringify(session.review),expectedAI:JSON.stringify({aiResults:session.aiResults,aiExecution:session.aiExecution,aiDecision:session.aiDecision,sceneCapabilities:session.sceneCapabilities})});
+      pending={url:'/api/review',body,...(fiveCheckConfirmation(input)?{confirmation:JSON.parse(body)}:{})};
+      return sendPending();
+    });},
     get hasPending(){return Boolean(pending);},
     get conflicted(){return conflicted;},
     readCalibration(){return request('/api/rule-calibration',{headers:{'X-Workspace-Token':acknowledged.token}});},

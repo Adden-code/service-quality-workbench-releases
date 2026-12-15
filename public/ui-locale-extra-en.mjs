@@ -1,5 +1,13 @@
 // Explicit templates and canonical status labels used only for UI display.
 export const UI_EXTRA_EN=Object.freeze({
+  '正在自动测试已保存的模型连接。通过后即可开始 AI 质检。':'Testing the saved model connection. AI inspection will be available once the test passes.',
+  '模型自动连接测试失败。请检查网络与模型设置，再点击“测试连接”。':'The automatic model connection test failed. Check your network and model settings, then select Test connection.',
+  '模型连接已自动验证，可以开始 AI 质检。':'Model connection verified automatically. You can start AI inspection.',
+  '工作区版本已更新，五项未确认。请重新加载工作区，核对本条记录后再确认。':'The workspace changed. The five checks were not confirmed. Reload the workspace, review this record and confirm again.',
+  '五项审核记录不完整，本次未保存。请核对每项结论后再确认。':'The five review records are incomplete. Nothing was saved. Check each judgment and confirm again.',
+  '尚未核实五项是否已写入，编辑内容已保留。请点击“重试保存”核对本次提交。':'Could not verify that all five checks were recorded. Your edits are retained. Select Retry save to verify this submission.',
+  '当前会话已切换，未提交五项。请核对当前会话后重新确认。':'The conversation changed. No checks were submitted. Review the current conversation and confirm again.',
+  '未核实五项确认结果。请重新加载工作区并核对本条记录。':'The five checks could not be verified. Reload the workspace and check this record.',
   "正在自动测试预置连接，可继续浏览；成功后自动解锁AI质检。": "Testing the preset connection automatically. You can keep browsing; AI inspection becomes available after a successful test.",
   "预置连接未通过，请接入公司内网后点击测试连接；设置与已保存结果均保留。": "The preset connection could not be verified. Connect to the corporate network and select Test connection. Your settings and saved results are preserved.",
   "预置连接已自动验证，可以开始AI质检。": "The preset connection has been verified automatically. You can start AI inspection.",

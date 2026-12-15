@@ -59,7 +59,8 @@ import {printableReport} from './report-print.mjs';
 import {createReviewShortcutHandler,firstReviewActionControl} from './review-shortcuts.mjs';
 import {createPendingResolutionManager} from './pending-resolution-manager.mjs';
 import {createQualityInsightsManager} from './quality-insights-ui.mjs';
-import {modelConnectionBadge} from './model-ui.mjs';
+import {modelConnectionBadge,automaticModelNote} from './model-ui.mjs';
+import {fiveCheckConfirmation,matchesConfirmedReview} from './ec-confirmation.mjs';
 import {modelTransportPanel} from './model-transport-view.mjs';
 import {historicalReadOnlySession} from './historical-readonly.mjs';
 import {createBusinessExportManager} from './business-export-manager.mjs';
@@ -137,6 +138,10 @@ const ecommerceManager=createEcommerceManager({ensureModelReady, getDialog:()=>d
 const ecommerceConversionManager=createEcommerceConversionManager({getDialog:()=>dialog,renderDialog,getModelConfig:()=>ui.modelConfig,configureModel:origin=>openModelSettings({returnDialog:origin}),prepareMapping:async input=>{await importDraftManager.save(dialog);return workspace.prepareImportMapping(input);}});
 const importDraftManager=createImportDraftManager({api:(url,options)=>workspace.importDraftRequest(url,options),getDialog:()=>dialog,openDialog,closeDialog,renderDialog,toast,uploadSource:file=>workspace.uploadSource(file),readSource:async sha=>{const response=await fetch(`/api/sources/${sha}`);if(!response.ok)throw new Error('导入草稿原文件无法读取。');return response.arrayBuffer();},getRuleVersions:()=>{const c=latestSceneConfiguration(state,'电商评论回复');return c?[{version:c.basis.rules[0]?.version,title:'场景冻结口径',ruleIds:c.ruleBindings.map(r=>r.ruleId)}]:listExecutableEcommerceVersions(catalogManager.getCatalog(),{asOf:localBasisDate()});},prepareRestored:value=>{if(value.type==='new-task'){value.catalog=catalogManager.getCatalog();}return value;}});
 async function ensureModelReady(origin){
+ if(ui.modelConfig?.automaticConnectionStatus==='testing'){
+  ui.modelConfig=await workspace.readModelConfig();
+  if(ui.modelConfig.automaticConnectionStatus==='testing'){toast(automaticModelNote(ui.modelConfig));return false;}
+ }
  if(ui.modelConfig?.configured&&ui.modelConfig?.connectionTested)return true;
  await openModelSettings({returnDialog:origin});return false;
 }
@@ -217,7 +222,9 @@ async function writeWorkspace(updater,options){
   finally{lockSaving(false);}
 }
 async function commit(updater,message,options){
-  await writeWorkspace(({state:latest,catalog})=>({state:updater(latest),catalog}),options);
+  const confirmed=await writeWorkspace(({state:latest,catalog})=>({state:updater(latest),catalog}),options);
+  if(fiveCheckConfirmation(options?.command)&&!matchesConfirmedReview(confirmed.state.sessions.find(s=>s.id===options.command.sessionId),options.command))
+    throw new Error('未核实五项确认结果。请重新加载工作区并核对本条记录。');
   if(!options?.deferRender)render();if(message)toast(message);
 }
 async function saveCatalogToWorkspace(next){
@@ -505,7 +512,7 @@ async function beginRawReinspection(parent){
 async function downloadBusiness(){const bytes=await(await import('./business-input.mjs')).createBusinessXlsx({sample:false});download(bytes,'会话输入_标准模板.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}
 async function openModelSettings({returnDialog=null}={}){
   const owner={type:'model-settings',config:ui.modelConfig||{},loading:true,returnDialog};openDialog(owner);
-  try{const config=await workspace.readModelConfig();ui.modelConfig=config;if(dialog===owner){owner.config=config;owner.loading=false;renderDialog();}}
+  try{const config=await workspace.readModelConfig();ui.modelConfig=config;pollFactoryModel();if(dialog===owner){owner.config=config;owner.loading=false;renderDialog();}}
   catch(error){if(dialog===owner){owner.loading=false;owner.error=error.message;renderDialog();}}
 }
 async function modelAction(action){
@@ -522,6 +529,8 @@ async function modelAction(action){
     if(dialog!==owner)return;
     const status=document.getElementById('model-connection-status');
     if(status)status.innerHTML=modelConnectionBadge(owner);
+    const note=document.getElementById('automatic-model-note');
+    if(note){note.textContent=owner.testing?'':automaticModelNote(owner.config);note.hidden=!note.textContent;}
   };
   const actionWorkspace={
     saveModelConfig:changes=>workspace.saveModelConfig(changes),
@@ -562,7 +571,7 @@ async function modelAction(action){
   if(owner.message&&dialog===owner){renderDialog();}
 }
 async function runAiTask(taskId){
-  if(!ui.modelConfig?.configured||!ui.modelConfig?.connectionTested){await openModelSettings();return;}
+  if(!await ensureModelReady())return;
   const previous=ui.pendingAiStart,runId=previous?.taskId===taskId?previous.runId:crypto.randomUUID(),task=state.tasks.find(item=>item.id===taskId),settings=previous?.taskId===taskId&&previous.settings?previous.settings:taskStartSettings(task,ui);ui.pendingAiStart={taskId,runId,settings};
   lockSaving(true);
   try{const saved=await workspace.startAI(taskId,runId,settings);adoptWorkspace(saved);ui.pendingAiStart=null;}
@@ -707,6 +716,7 @@ document.addEventListener('click',async event=>{
     else if(action==='ec-inline-edit'){document.querySelector(`[data-inline-rule="${button.dataset.rule}"] button`)?.focus();}
     else if(action==='ec-inline-save'||action==='ec-inline-confirm'){
       const sessionId=ui.selectedId,edits=structuredClone(ui.ecInlineDrafts?.[sessionId]||{}),at=reviewNow(),confirm=action==='ec-inline-confirm';
+      if(confirm&&button.dataset.reviewSession!==sessionId)throw new Error('当前会话已切换，未提交五项。请核对当前会话后重新确认。');
       const classification=readClassificationReviewForm(document);
       await commit(latest=>saveInlineEcommerce(latest,sessionId,edits,at,{confirm,classification}),confirm?'五项已确认并留痕':'五项草稿已保存；无法判定项保留待补充',{reviewSessionId:sessionId,deferRender:true,command:{action:'ecommerce',sessionId,at:at,edits,confirm,classification}});
       if(ui.ecInlineDrafts)delete ui.ecInlineDrafts[sessionId];if(ui.ecClassificationDrafts)delete ui.ecClassificationDrafts[sessionId];render();
@@ -752,7 +762,11 @@ document.addEventListener('click',async event=>{
     else if(action==='pending')openDialog({type:'pending'});
     else if(action==='save-pending'){const notes=document.getElementById('pending-notes').value.trim();if(!notes)throw new Error('请说明需要补充的材料或信息');const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>markPending(latest,sessionId,notes,now),'已标记为待补充，不计入最终质量结论',{reviewSessionId:sessionId,command:{action:'pending',sessionId,at:now,notes}});closeDialog();}
     else if(action==='reopen-review')openDialog({type:'reopen'});
-    else if(action==='do-reopen'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>reopenReview(latest,sessionId,now),'已重新打开审核，原人工判断保留为草稿',{reviewSessionId:sessionId,deferRender:true,command:{action:'reopen',sessionId,at:now}});Object.assign(ui,reopenReviewContext(ui));closeDialog();render();}
+    else if(action==='do-reopen'){const sessionId=ui.selectedId,now=reviewNow();await commit(latest=>reopenReview(latest,sessionId,now),'已重新打开审核，原人工判断保留为草稿',{reviewSessionId:sessionId,deferRender:true,command:{action:'reopen',sessionId,at:now}});Object.assign(ui,reopenReviewContext(ui));
+      // Reopened default-effective rows can still be AI-effective and outside the pending filter.
+      const reopened=state.sessions.find(s=>s.id===sessionId);
+      if(usesInlineEcommerce(reopened)&&isDefaultEffectivePolicy(reopened.reviewPolicy))Object.assign(ui,{showReviewRecords:true,reviewStatus:'全部',selectedId:sessionId});
+      closeDialog();render();}
     else if(action==='next-session')nextSession();
     else if(action==='show-completion'){ui.showReviewRecords=false;render();}
     else if(action==='view-confirmed'){ui.showReviewRecords=true;ui.reviewStatus='已确认';ui.reviewQuery='';render();}
@@ -911,8 +925,27 @@ setMode('manual');
 try{ui.modelConfig=await workspace.readModelConfig();}catch{ui.modelConfig={configured:false,keyConfigured:false,model:'Qwen-V36-27B'};}
 let factoryModelPoll;
 function pollFactoryModel(){
+ clearTimeout(factoryModelPoll);
  if(ui.modelConfig?.automaticConnectionStatus!=='testing')return;
- factoryModelPoll=setTimeout(async()=>{try{ui.modelConfig=await workspace.readModelConfig();if(['passed','failed','cancelled'].includes(ui.modelConfig.automaticConnectionStatus)){render();toast(getLocale()==='en'?(ui.modelConfig.connectionTested?'Preset model connection verified.':'Preset connection could not be verified. Open Model settings to retry on the corporate network.'):(ui.modelConfig.connectionTested?'预置模型连接已通过。':'预置连接未能验证，请接入内网后在模型设置重试。'),!ui.modelConfig.connectionTested);}}catch{}pollFactoryModel();},2000);
+ factoryModelPoll=setTimeout(async()=>{
+  try{
+   const latest=await workspace.readModelConfig();
+   if(ui.modelConfig?.automaticConnectionStatus!=='testing'||dialog?.testing)return;
+   ui.modelConfig=latest;
+   if(latest.automaticConnectionStatus==='testing')return;
+   const note=automaticModelNote(latest);
+   if(dialog?.type==='model-settings'&&!dialog.loading){
+    // Patch only connection feedback. An in-progress edit must survive the probe.
+    dialog.config=latest;
+    const badge=document.getElementById('model-connection-status'),panel=document.getElementById('automatic-model-note');
+    if(badge)badge.innerHTML=modelConnectionBadge(dialog);
+    if(panel){panel.textContent=note;panel.hidden=!note;}
+   }else if(!dialog&&!saving&&!storageWarning){
+    render();if(note)toast(note,!latest.connectionTested);
+   }
+  }catch{/* Keep polling after a transient read error. */}
+  finally{pollFactoryModel();}
+ },1500);
 }
 pollFactoryModel();window.addEventListener('pagehide',()=>clearTimeout(factoryModelPoll));
 render();

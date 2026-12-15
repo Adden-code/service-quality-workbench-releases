@@ -2,7 +2,9 @@ import {productVersion} from './version.mjs';
 
 // Retain the build entry point while taking the heading from the current version.
 export function upgradeGuide(lang){return lang==='en'?`
-${productVersion} — Review sources and partial translations
+${productVersion} — Automatic connection check and five-check confirmation
+Startup tests the saved model automatically when credentials are available or authentication is disabled. Wait for the connection check to pass. If it fails, check the model settings and retry. A fresh installation still needs your own key for authenticated services.
+Confirm all five verifies the saved conversation and all five judgments before showing success. If the workspace changed, reload it, check the current row and confirm again. If the response was lost, use Retry save to check the same submission.
 Every review is inspected in its original language. A missing translation does not change the decision. Look for "Translation needed" next to the original and select Retry missing items to fill gaps. Saved translations are reused. Affected source rows and analysis failures appear on the export page.
 In the ecommerce Excel file, look for Result source in Inspection Details. Match the conversation ID with Result provenance. Generate an updated report after saving human changes. Earlier exports retain their original snapshot.
 Run the full installer directly over the existing installation. Do not uninstall first or delete the workspace. Setup preserves a verified pre-upgrade data snapshot and checks the installed file manifest; interrupted setup can be run again.
@@ -13,7 +15,9 @@ Download standard template follows the interface language: row 1 contains the 23
 Acceptance: check the four historical version fixtures (0.11.24 / 0.11.30 / 0.11.33 / 0.11.38), repeated startup, backup/restore/automatic upgrade, human correction/return/reopen after restart, English/Chinese workflows, the two engine settings, and installation-verification. Business data, enterprise certificates, proxy/EDR behavior and real model results require intranet validation; local checks do not establish those results.
 The public EXE contains no API key. Existing model settings are retained. Business criteria, model contracts and frozen historical results are unchanged.
 `:`
-${productVersion} — 原文质检、缺失译文补跑与结果来源
+${productVersion} — 启动自动测试模型连接与五项确认核验
+启动时自动测试本机已保存且凭据可用或无需鉴权的模型。测试通过即可检核。若失败，请核对模型设置后重新测试。首次使用需要鉴权的服务仍需填写自己的密钥。
+确认五项后，工作台核对保存的会话及五项记录，再提示成功。版本冲突时，重新加载工作区并核对本条记录后再确认。若未收到可靠回执，点击“重试保存”核对同一笔提交。
 所有语种均按原文检核。翻译失败不改变质检结论。明细和案例会保留原文并标注“待补译”。结果导出页列出受影响的原表行与分析缺失原因，点击“重试缺失项”可补齐缺失内容，已成功的译文会复用。
 电商 Excel 的“检核明细”新增“结果来源”列，可凭原会话 ID 对照“判定来源与分流”。保存人工改判后重新生成即可查看最新结果，旧交付物仍保留原快照。
 直接运行完整安装包覆盖安装，不要先卸载，不要删除工作区。安装器保留经核验的升级前数据快照并检查安装文件清单；安装中断后可重跑同一安装包。

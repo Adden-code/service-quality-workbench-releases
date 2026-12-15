@@ -94,8 +94,15 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
     catch(error){error.path??=openingPath;await closeServices();throw error;}
   }
   try{await openServices();startupMaintenancePending=false;}catch(error){await recovery.close();throw await auditStartupRefusal(resolvedData,error);}
-  function startFactoryTest(){if(!config.needsFactoryConnectionTest?.())return;const controller=new AbortController();connectionTests.add(controller);void testFactoryModelConnection(config,client,{signal:controller.signal}).catch(()=>{}).finally(()=>connectionTests.delete(controller));}
-  startFactoryTest();
+  function startSavedModelTest(){
+    const startup=typeof config.needsStartupConnectionTest==='function';
+    if(!(startup?config.needsStartupConnectionTest():config.needsFactoryConnectionTest?.()))return;
+    const controller=new AbortController();connectionTests.add(controller);
+    void testFactoryModelConnection(config,client,{signal:controller.signal,startup})
+      .catch(()=>{ /* Gateway errors are handled in the probe. Shutdown must not propagate a rejected cleanup. */ })
+      .finally(()=>connectionTests.delete(controller));
+  }
+  startSavedModelTest();
   const backupError=(message,status,code)=>Object.assign(new WorkspaceError(message,status),{code});
   const busy=()=>connectionTests.size>0||[ai,reportJobs,translationJobs,rawStructureJobs].some(service=>service.isBusy());
   async function assertTaskNotVoided(taskId){if(!taskId)return;const task=(await store.read()).state?.tasks.find(t=>t.id===taskId);if(task?.lifecycle?.voidedAt)throw new WorkspaceError('作废任务只读，不能继续生成、翻译或重跑。',409);}
@@ -217,7 +224,8 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
       if(pathname==='/api/review'){
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);requireMutation('application/json');const input=await parseJson(2*1024*1024);
         if(!Number.isSafeInteger(input.baseRevision)||typeof input.expectedAI!=='string')throw new WorkspaceError('审核请求版本无效。');
-        await store.reviewCommand(input,{snapshot:false});return await json(res,200,{...await(req.headers['x-workspace-sync']==='records-v1'?{initialized:true}:store.changesSince(input.baseRevision)),token,aiRuntime:ai.runtime(),reviewCommands:true,productVersion:PRODUCT_VERSION});
+        const {reviewReceipt}=await store.reviewCommand(input,{snapshot:false});
+        return await json(res,200,{...await(req.headers['x-workspace-sync']==='records-v1'?{initialized:true}:store.changesSince(input.baseRevision)),...(reviewReceipt?{reviewReceipt}:{}),token,aiRuntime:ai.runtime(),reviewCommands:true,productVersion:PRODUCT_VERSION});
       }
       if(pathname==='/api/scene-config'){
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);

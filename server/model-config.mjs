@@ -123,21 +123,31 @@ export async function createModelConfig({dataDir,protectSecret=protectWindowsSec
   // Bound to encrypted credential identity, never to a digest of the plaintext key.
   // Environment credentials require a new test after process restart.
   const binding=()=>createHash('sha256').update(JSON.stringify([effectiveOptions(),saved.authMode==='none'?null:saved.baseUrl===ARK_BASE_URL&&envKey?environmentBinding:saved.apiKeyCiphertext,...(networkBinding?[networkBinding]:[])])).digest('hex');
-  const publicConfig=()=>{const configured=saved.authMode==='none'||Boolean(activeKey()),connectionTested=configured&&saved.connectionTest?.binding===binding();return {provider:PROVIDER,...effectiveOptions(),configured,keyConfigured:Boolean(activeKey()),connectionTested,connectionTestedAt:connectionTested?saved.connectionTest.testedAt:null,...(automaticConnectionStatus?{automaticConnectionStatus}:{})};};
+  const publicConfig=()=>{const configured=saved.authMode==='none'||Boolean(activeKey()),connectionTested=configured&&automaticConnectionStatus!=='testing'&&saved.connectionTest?.binding===binding();return {provider:PROVIDER,...effectiveOptions(),configured,keyConfigured:Boolean(activeKey()),connectionTested,connectionTestedAt:connectionTested?saved.connectionTest.testedAt:null,...(automaticConnectionStatus?{automaticConnectionStatus}:{})};};
   const privateConfig=()=>({...publicConfig(),apiKey:saved.authMode==='none'?null:activeKey()||null});
   const needsFactoryConnectionTest=()=>Boolean(saved.factoryProvisioning&&publicConfig().configured&&!publicConfig().connectionTested);
+  // A startup probe belongs only to the settings loaded from this machine.
+  // A queued update or manual test wins, even if the operator later switches back.
+  const needsStartupConnectionTest=()=>testGeneration===0&&publicConfig().configured&&
+    Boolean(saved.factoryProvisioning||existing&&(saved.authMode==='none'||savedKey&&activeKey()===savedKey));
   const serial=operation=>{const result=queue.then(operation);queue=result.catch(()=>{});return result;};
   return {
     publicConfig,
-    needsFactoryConnectionTest,
+    needsFactoryConnectionTest,needsStartupConnectionTest,
     setAutomaticConnectionStatus:(status,token)=>{if(token&&token===automaticTestToken)automaticConnectionStatus=status;},
     getPrivate:privateConfig,
-    beginConnectionTest({automatic=false}={}){return serial(async()=>{
+    beginConnectionTest({automatic=false,startup=false}={}){return serial(async()=>{
       // Recheck inside the same serialized operation as settings updates. A
       // queued factory test must never start against newly saved user settings.
-      if(automatic&&!needsFactoryConnectionTest())return null;
+      if(automatic&&!(startup?needsStartupConnectionTest():needsFactoryConnectionTest()))return null;
       if(!publicConfig().configured)throw new ModelConfigError('CONNECTION_REQUIRED','请先保存完整模型设置，再测试连接。',409);
-      const next={...saved,connectionTest:null};await atomicSave(filename,next);saved=next;
+      const next={...saved,connectionTest:null};
+      if(automatic)automaticConnectionStatus='testing';
+      try{await atomicSave(filename,next);}catch(error){
+        if(automatic){automaticConnectionStatus='failed';saved=next;}
+        throw error;
+      }
+      saved=next;
       const token=randomUUID();pendingTests.set(token,{binding:binding(),generation:++testGeneration});
       automaticTestToken=automatic?token:null;automaticConnectionStatus=automatic?'testing':null;
       return {token,config:privateConfig()};

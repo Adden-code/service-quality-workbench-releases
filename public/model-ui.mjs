@@ -27,16 +27,19 @@ export function sessionAIIndicator(session){
 }
 
 export function modelConnectionBadge(dialog={}){
-  if(dialog.testing)return badge('正在连接模型服务…','blue');
+  if(dialog.testing||dialog.config?.automaticConnectionStatus==='testing')return badge('正在连接模型服务…','blue');
   return badge(dialog.config?.connectionTested?'当前连接已测试通过':'当前连接尚未测试',dialog.config?.connectionTested?'success':'warning');
 }
-
+export function automaticModelNote(config){
+  const label={testing:'正在自动测试已保存的模型连接。通过后即可开始 AI 质检。',failed:'模型自动连接测试失败。请检查网络与模型设置，再点击“测试连接”。',passed:'模型连接已自动验证，可以开始 AI 质检。'}[config?.automaticConnectionStatus];
+  return label?uiT(label):'';
+}
 export function modelDialog(dialog={}){
   const config=dialog.config||{},loading=Boolean(dialog.loading);
   const model=dialog.model??config.model??DEFAULT_MODEL_ID,authMode=config.authMode||'bearer',disabled=loading?'disabled':'';
-  const automaticNote={testing:'正在自动测试预置连接，可继续浏览；成功后自动解锁AI质检。',failed:'预置连接未通过，请接入公司内网后点击测试连接；设置与已保存结果均保留。',passed:'预置连接已自动验证，可以开始AI质检。'}[config.automaticConnectionStatus];
+  const automaticNote=automaticModelNote(config);
   const body=uiHtml`<header class="modal-head"><div><h2 id="dialog-title">模型设置</h2><p>配置MaaS或其他OpenAI兼容模型服务。</p></div><button class="icon-btn" data-act="close-modal" aria-label="关闭弹窗">${icon('close',18)}</button></header>
-    <div class="modal-body">${automaticNote?uiHtml`<p class="soft-note" role="status">${e(uiT(automaticNote))}</p>`:''}${dialog.returnDialog?uiHtml`<p class="soft-note">返回时会保留原文件、核对内容和修改原因；不会自动调用模型。</p>`:''}<div class="model-config-status">${badge(authMode==='none'?'无需密钥':config.keyConfigured?'本机密钥已保存':'尚未配置密钥',authMode==='none'||config.keyConfigured?'success':'muted')} <span id="model-connection-status" role="status" aria-live="polite">${modelConnectionBadge(dialog)}</span></div><p class="hint">保存设置后请测试连接；测试成功才能开始AI质检。人工审核不受影响。</p>
+    <div class="modal-body"><p class="soft-note" id="automatic-model-note" role="status" ${automaticNote?'':'hidden'}>${e(automaticNote)}</p>${dialog.returnDialog?uiHtml`<p class="soft-note">返回时会保留原文件、核对内容和修改原因；不会自动调用模型。</p>`:''}<div class="model-config-status">${badge(authMode==='none'?'无需密钥':config.keyConfigured?'本机密钥已保存':'尚未配置密钥',authMode==='none'||config.keyConfigured?'success':'muted')} <span id="model-connection-status" role="status" aria-live="polite">${modelConnectionBadge(dialog)}</span></div><p class="hint">保存设置后请测试连接；测试成功才能开始AI质检。人工审核不受影响。</p>
     <div class="field-group"><label class="field-label" for="model-base-url">接口地址</label><input class="field model-endpoint" id="model-base-url" value="${e(config.baseUrl||DEFAULT_MODEL_BASE_URL)}" type="url" autocomplete="off" spellcheck="false" ${disabled}><p class="hint">填写基础地址，例如 https://maas.example.com/v1；更换地址后请配置该接口的密钥。</p></div>
     <div class="field-group"><label class="field-label" for="model-id">模型名称 / ID</label><input class="field" id="model-id" value="${e(model)}" maxlength="320" autocomplete="off" spellcheck="false" ${disabled}></div>
     <div class="field-group"><label class="field-label" for="model-auth-mode">鉴权方式</label><select class="field" id="model-auth-mode" ${disabled}><option value="bearer" ${authMode==='bearer'?'selected':''}>Bearer API Key</option><option value="none" ${authMode==='none'?'selected':''}>无需密钥</option></select></div>

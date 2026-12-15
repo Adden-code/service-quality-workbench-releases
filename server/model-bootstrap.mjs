@@ -27,9 +27,9 @@ export async function readModelBootstrap(filename){
   if(bytes.length>16384)throw Object.assign(new Error('Invalid internal model preset size.'),{code:'MODEL_BOOTSTRAP_INVALID'});
   try{return openModelBootstrap(JSON.parse(bytes.toString('utf8')));}catch{throw Object.assign(new Error('The internal model preset is invalid. Reinstall the internal package.'),{code:'MODEL_BOOTSTRAP_INVALID'});}
 }
-export async function testFactoryModelConnection(config,client,{signal}={}){
-  if(!config.needsFactoryConnectionTest?.())return;
+export async function testFactoryModelConnection(config,client,{signal,startup=false}={}){
+  if(!(startup?config.needsStartupConnectionTest?.():config.needsFactoryConnectionTest?.()))return;
   let pending;
-  try{pending=await config.beginConnectionTest({automatic:true});if(!pending)return;await client.test({config:pending.config,signal});if(signal?.aborted)throw Error('cancelled');await config.finishConnectionTest(pending.token,true);config.setAutomaticConnectionStatus(config.publicConfig().connectionTested?'passed':'settings-changed',pending.token);}
+  try{pending=await config.beginConnectionTest({automatic:true,startup});if(!pending)return;await client.test({config:pending.config,signal});if(signal?.aborted)throw Error('cancelled');await config.finishConnectionTest(pending.token,true);config.setAutomaticConnectionStatus('passed',pending.token);}
   catch(error){if(pending){await config.finishConnectionTest(pending.token,false);config.setAutomaticConnectionStatus(signal?.aborted?'cancelled':'failed',pending.token);}}
 }

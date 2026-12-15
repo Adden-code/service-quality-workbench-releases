@@ -11,6 +11,7 @@ import {encodeWorkspaceArchive} from './workspace-archive.mjs';
 import {productVersion} from '../packaging/version.mjs';
 import {createBusinessCatalog} from '../public/catalog.mjs';
 import {createRecordWriter,isRecordIndex,readRecordDocument} from './workspace-records.mjs';
+import {fiveCheckConfirmation,matchesConfirmedReview} from '../public/ec-confirmation.mjs';
 import {applyReviewCommand} from '../public/review-command.mjs';
 import {workspacePatch,mergeWorkspacePatch} from '../public/workspace-patch.mjs';
 import {installBuiltinSceneUpgrade,installEcommercePolicyUpgrade} from './builtin-scene-upgrade.mjs';
@@ -410,16 +411,31 @@ export async function createWorkspaceStore({dataDir,fsOps=fs,catalogSeed=null,sc
     reviewCommand(input,{snapshot=true}={}){const request=clone(input);return serial(async()=>{
       if(!object(request)||typeof request.mutationId!=='string'||!request.mutationId||request.mutationId.length>128)throw new WorkspaceError('审核操作标识无效。');
       const fingerprint=digest(canonical(request)),replay=document.mutations.find(x=>x.id===request.mutationId);
-      if(replay){if(replay.digest!==fingerprint)throw new WorkspaceError('相同操作标识对应不同请求。',409);return snapshot?read():{revision:document.revision};}
+      const confirming=fiveCheckConfirmation(request);
+      const receipt=()=>{
+        const row=document.state.sessions.find(s=>s.id===request.sessionId);
+        if(!matchesConfirmedReview(row,request))throw new WorkspaceError('当前会话已被更新，编辑内容保留；请重新加载核对。',409);
+        return {revision:document.revision,reviewReceipt:{sessionId:row.id,mutationId:request.mutationId,revision:document.revision,historyLength:row.review.history.length}};
+      };
+      // The same id can be retried after a lost response, including after restart.
+      if(replay){
+        if(replay.digest!==fingerprint)throw new WorkspaceError('相同操作标识对应不同请求。',409);
+        return snapshot?read():confirming?receipt():{revision:document.revision};
+      }
+      if(confirming&&request.baseRevision!==undefined&&request.baseRevision!==document.revision)
+        throw new WorkspaceError('工作区版本已更新，五项未确认。请重新加载工作区，核对本条记录后再确认。',409);
       const session=document.state?.sessions.find(s=>s.id===request.sessionId);
       assertHistoricalWritable({sessionId:request.sessionId,taskId:session?.taskId});
       if(!session||typeof request.expected!=='string'||JSON.stringify(session.review)!==request.expected)throw new WorkspaceError('当前会话已被更新，编辑内容保留；请重新加载核对。',409);
       if(request.expectedAI!==undefined&&JSON.stringify({aiResults:session.aiResults,aiExecution:session.aiExecution,aiDecision:session.aiDecision,sceneCapabilities:session.sceneCapabilities})!==request.expectedAI)throw new WorkspaceError('当前AI结论已更新，请重新核对。',409);
       let state;try{state=applyReviewCommand(document.state,request);}catch(error){throw new WorkspaceError(error.message,400);}
+      if(confirming&&!matchesConfirmedReview(state.sessions.find(row=>row.id===request.sessionId),request))
+        throw new WorkspaceError('五项审核记录不完整，本次未保存。请核对每项结论后再确认。',400);
       validateMutation(state,document.catalog,document.state,{trustedReview:true});
       if(state.ruleCalibrations?.records?.some(r=>r.enabled&&!r.invalidatedAt)){const monitored=monitorCalibrations(state);validateMutation(monitored,document.catalog,state,{trustedCalibration:true});state=monitored;}
       await checkExecutionContexts(state);
-      return persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:request.mutationId,digest:fingerprint}]},{snapshot});
+      const saved=await persist({...document,state,revision:document.revision+1,mutations:[...document.mutations,{id:request.mutationId,digest:fingerprint}]},{snapshot});
+      return confirming&&!snapshot?receipt():saved;
     });},
     migrateScenes(input){return serial(async()=>{
       if(!document.state)throw new WorkspaceError('请先初始化工作区。',409);
