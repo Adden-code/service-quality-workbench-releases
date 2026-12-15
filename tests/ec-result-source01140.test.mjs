@@ -91,6 +91,20 @@ test('EC calibrated batch reports only fully exempt conversations as AI final, i
  assert.equal(JSON.stringify(state),before);
 });
 
+test('01140 an uninspected conversation is neither effective nor a pending human decision',async()=>{
+ const {state}=publishedFixture();
+ const snapshot=createBusinessDeliverySnapshot(state,{taskId:state.tasks[0].id,conclusionMode:'combined'});
+ assert.equal(snapshot.records[0].routing.status,'NOT_RUN');
+ for(const language of ['en','zh']){
+  const output=await readXlsx(await buildBusinessDeliveryXlsx(snapshot,{}, {language})),en=language==='en';
+  const main=output[en?'Inspection Details':'检核明细'],audit=output[en?'Result provenance':'判定来源与分流'];
+  const index=main[0].indexOf(en?'Result source':'结果来源');
+  assert.equal(main[2][index],en?'No result yet':'尚无结果');
+  assert.equal(audit[1][2],main[2][index]);
+  assert.equal(snapshot.records[0].routing.needsReview,false);
+ }
+});
+
 test('EC exports never promote historical references to a current human confirmation without routing metadata',async()=>{
  const {snapshot}=reportFixture(),before=JSON.stringify(snapshot);
  for(const language of ['zh','en']){

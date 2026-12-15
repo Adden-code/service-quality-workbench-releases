@@ -1,3 +1,24 @@
+import {TRANSPORT_ERRORS} from './model-transport-locale.mjs';
+
+const reasons=Object.freeze({
+ invalid_input:'The saved input or field configuration is invalid.',
+ invalid_output:'The model response was incomplete or failed validation.',
+ timeout:'The model request timed out.',network:'Could not connect to the model.',
+ rate_limit:'The model service is rate limiting requests.',
+ provider_unavailable:'The model service is unavailable.',provider_error:'The model service could not generate the requested content.',
+ authentication:'Model authentication failed. Check the API key.',
+ permission:'The model service denied access.',
+ request_rejected:'The model service rejected the request settings.',
+ not_configured:'Configure and test a model before retrying.',
+ output_truncated:'The model response was truncated.',
+ input_too_large:'The input exceeded the model request limit.',
+ interrupted:'Generation was interrupted. Saved results are available.'
+});
+export function deliveryErrorReason(code){
+ const key=String(code||'').toLowerCase();
+ return Object.hasOwn(reasons,key)?reasons[key]:TRANSPORT_ERRORS[key.toUpperCase()]?.[1];
+}
+
 // Render-only fallback. The original is never labelled or cached as a translation.
 export function missingTranslation(original,language='zh'){
  if(!String(original??'').trim())return '';

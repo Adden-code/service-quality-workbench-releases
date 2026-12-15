@@ -82,7 +82,13 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
    if(unit.status==='completed')continue;
    const key=job.id+'/'+unit.id;let saved=await files.result(job.id,unit.id);
    const input=unitInput(job,unit,prepared);
-   if(saved&&saved.sha256===unit.rejectedResultSha256){const memory=outputs.get(key);if(memory&&translationHash(memory)===unit.rejectedResultSha256)outputs.delete(key);saved=null;}
+   if(saved&&saved.sha256===unit.rejectedResultSha256){
+    // An old envelope may contain a single invalid English value. On explicit
+    // retry seed a partial checkpoint only from revalidated, source-bound items.
+    const valid=verifiedTranslationItems(saved.value,input,validateOutput);
+    outputs.delete(key);saved=null;
+    if(valid.size)outputs.set(key,{partial:true,items:[...valid.values()]});
+   }
    if(!saved&&outputs.has(key)){const value=outputs.get(key);try{validateOutput({items:value.items},value.partial?{...input,items:input.items.filter(i=>value.items.some(o=>o.id===i.id))}:input);}catch{throw translationStorageError();}saved={value,sha256:await files.saveResult(job.id,unit.id,value)};}
    if(saved?.value?.partial===true){const inputSubset={...input,items:input.items.filter(i=>saved.value.items?.some(o=>o.id===i.id))};validateOutput({items:saved.value.items},inputSubset);unit.partialResult=true;unit.resultSha256=saved.sha256;outputs.set(key,saved.value);for(const item of saved.value.items)await files.putCache(prepared.segments.get(item.id).key,{translation:item.translation,isTargetLanguage:item.isTargetLanguage,detectedLanguage:item.detectedLanguage});if(unit.status==='running')unit.status='pending';continue;}
    if(saved){
@@ -125,7 +131,10 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
      if(!await scheduler.ready())break;
      unit.status='running';unit.attempts++;unit.startedAt=now();delete unit.error;delete unit.errorCode;await persist(job);const started=Date.now(),input={targetLang:job.targetLang,items:unit.itemIds.map(id=>({id,text:prepared.segments.get(id).text}))};let output,error;
      try{output=await step(`${unit.id}-a${unit.attempts}`,unit.label,input,async()=>{
-       const cached=new Map();for(const item of input.items){
+       const prior=unit.partialResult?await outputOf(job,unit):null;
+       const cached=verifiedTranslationItems(prior,input,validateOutput);
+       for(const item of input.items){
+        if(cached.has(item.id))continue;
         // Session-display explanations can mix existing English and untranslated
         // prose. Keep the frozen full source, but never send known English back
         // to a model, even if an older translation cache/attempt failed.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {sceneReportFixture} from './scene-report-fixtures.mjs';
 import {buildSceneReportHtml,buildSceneDeliveryXlsx} from '../public/scene-delivery.mjs';
 import {readXlsx} from '../public/io.mjs';
+import {deliveryErrorReason} from '../public/delivery-translation-status.mjs';
 import {deliveryImpactView} from '../public/report-export-view.mjs';
 import {completeTranslationItems,verifiedTranslationItems} from '../server/translation-isolation.mjs';
 import {validateReportTranslationResult} from '../server/report-enrichment.mjs';
@@ -33,7 +34,8 @@ test('01140 partial delivery lists affected rows and causes by section in both l
  const warnings=['translation','issueClusters','voc'].map((kind,i)=>({kind,code:'invalid_output',message:'模型输出未通过完整性校验。',recordIds:['r'+i]}));
  const result={snapshot:{records:[{id:'r0',sourceRow:2},{id:'r1',sourceRows:[5,6,9]},{id:'r2',sourceRow:11}]},enrichment:{warnings}};
  const en=deliveryImpactView(result,true),zh=deliveryImpactView(result,false);
- assert.match(en,/Source translation.*Source rows 2/);
+ assert.match(en,/Source translation.*Source rows 2/);assert.match(en,/incomplete or failed validation/);
+ assert.match(deliveryErrorReason('network'),/connect/);assert.match(deliveryErrorReason('output_truncated'),/truncated/);
  assert.match(en,/Improvement analysis.*Source rows 5–6, 9/);
  assert.match(en,/Voice of customer.*Source rows 11/);assert.doesNotMatch(en,/\p{Script=Han}/u);
  assert.match(zh,/原表行 5–6, 9/);assert.match(zh,/模型输出未通过完整性校验/);

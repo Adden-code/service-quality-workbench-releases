@@ -91,7 +91,7 @@ test('business Excel adds source and task identifiers, original names/raw, row2 
  const bytes=await buildBusinessDeliveryXlsx(value,{translations}),tables=await readXlsx(bytes),main=tables['检核明细'];assert.ok(main);assert.equal(main[0].length,48);assert.deepEqual(main[0].slice(0,22),value.headers22);assert.deepEqual(main[1].slice(0,22),value.standards22);
  assert.equal(businessDeliveryHeaders(value).length,46);assert.match(main[0][commentColumn(main)],/英文/);assert.match(main[0][replyColumn(main)],/英文/);
  for(const r of value.records){const row=main.find(row=>row[XLSX_ROW_NUMBER]===r.sourceRow);assert.ok(row);assert.deepEqual(row.slice(0,22),r.raw22);assert.equal(row[replyColumn(main)],r.raw22[9]);}
- assert.equal(main.find(row=>row[XLSX_ROW_NUMBER]===3)[commentColumn(main)],'Translated comment');assert.equal(main.find(row=>row[XLSX_ROW_NUMBER]===7)[commentColumn(main)],'');
+ assert.equal(main.find(row=>row[XLSX_ROW_NUMBER]===3)[commentColumn(main)],'Translated comment');assert.equal(main.find(row=>row[XLSX_ROW_NUMBER]===7)[commentColumn(main)],'[待补译 · 原文]\n'+value.records[1].raw22[8]);
  const zip=await JSZip.loadAsync(bytes),xml=await zip.file('xl/worksheets/sheet1.xml').async('string');assert.deepEqual([...xml.matchAll(/<row r="(\d+)"/g)].map(m=>Number(m[1])),[1,2,3,7]);assert.ok(xml.includes('AT7'));assert.ok(tables['口径说明']);
 });
 
