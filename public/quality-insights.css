@@ -4,3 +4,16 @@
 .modal.wide.calibration-modal{width:min(1180px,calc(100vw - 32px));max-width:calc(100vw - 32px)}
 .calibration-modal table{table-layout:fixed;width:100%;min-width:0}.calibration-modal th,.calibration-modal td{white-space:normal;overflow-wrap:anywhere;padding:12px 10px;vertical-align:top;color:#49515b;font-size:13px;line-height:1.65}.calibration-modal th:nth-child(1){width:18%}.calibration-modal th:nth-child(2){width:11%}.calibration-modal th:nth-child(3){width:13%}.calibration-modal th:nth-child(4){width:24%}.calibration-modal th:nth-child(5){width:18%}.calibration-modal th:nth-child(6){width:16%}.calibration-modal small{display:block;white-space:normal;overflow-wrap:anywhere}.calibration-modal td .btn{width:100%;white-space:normal;margin:3px 0}.calibration-modal .form-row fieldset{min-width:0;flex:1;padding:12px;max-height:260px;overflow:auto}.calibration-modal .check-label{align-items:flex-start;margin:8px 0}.calibration-modal .modal-body>p{color:#5b6471}.calibration-modal .field{margin-bottom:12px}.calibration-modal details{margin:12px 0}
 @media(max-width:700px){.calibration-modal table{min-width:650px}.calibration-modal .form-row{display:block}}
+
+.qe-export{margin:0 0 14px;padding:14px 18px}
+.qe-toggle{display:flex;width:100%;justify-content:space-between;align-items:center;background:transparent;border:0;padding:0;cursor:pointer;color:var(--ink);font-size:14px;text-align:left}
+.qe-toggle:hover{color:#175ca1}
+.qe-toggle span:last-child{font-size:20px;line-height:1}
+.qe-export p,.qe-export small,.qe-audit small{color:var(--muted);font-size:13px;line-height:1.55}
+.qe-dates,.qe-actions,.qe-tasks label,.qe-audit label{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.qe-dates input{max-width:160px;padding:6px;border:1px solid #cbd5df;border-radius:6px}
+.qe-tasks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:8px;max-height:185px;overflow:auto;margin:12px 0}
+.qe-tasks label,.qe-audit label{cursor:pointer;font-size:13px;flex-wrap:nowrap;overflow-wrap:anywhere}
+.qe-tasks input,.qe-audit input{flex:0 0 16px;width:16px;height:16px;min-height:0;margin:0}
+.qe-actions{margin:0 0 8px}
+.qe-audit{display:grid;gap:8px;margin-top:12px}

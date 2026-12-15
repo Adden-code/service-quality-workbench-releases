@@ -847,7 +847,7 @@ document.addEventListener('change',async event=>{
   if(await ecommerceConversionManager.change(event))return;
   if(await cleaningManager.change(event))return;
   if(qualityInsightsManager.change(event))return;
-  if(businessExportManager.handleChange(event.target.id,event.target.value))return;
+  if(businessExportManager.handleChange(event.target.id,event.target.type==='checkbox'?event.target.checked:event.target.value))return;
   if(dialog?.type==='model-settings'&&event.target.id==='model-auth-mode'){const noKey=event.target.value==='none',group=document.getElementById('model-key-group'),key=document.getElementById('model-api-key');group.hidden=noKey;key.disabled=noKey;if(noKey)key.value='';return;}
   if(workflowManager.handleChange(event))return;
   if(event.target.id==='scene-override-reason'){dialog.sceneOverrideReason=event.target.value;return;}

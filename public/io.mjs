@@ -63,13 +63,21 @@ function column(index) {
   return result;
 }
 
-function sheetXml(headers, data, rowNumbers, headerDepth=1) {
+function sheetXml(headers, data, rowNumbers, headerDepth=1, options={}) {
   if(!Number.isSafeInteger(headerDepth)||headerDepth<1||headerDepth>4||headerDepth>data.length+1)throw new Error('表头层数无效。');
   if(rowNumbers!==undefined&&(!Array.isArray(rowNumbers)||rowNumbers.length!==data.length||rowNumbers.some((row,index)=>!Number.isSafeInteger(row)||row<2||row>1048576||(index>0&&row<=rowNumbers[index-1]))))throw new Error('工作表物理行号须与数据逐行对应、从2起严格递增且不超过1048576，不能与表头冲突。');
+  function cell(value,index,c){
+    const address=column(c)+physical[index];
+    // Opt in for computed numbers only. Source strings, IDs, and formula-looking text remain literal.
+    if(options.numeric&&index>=headerDepth&&Number.isFinite(value)){
+      return '<c r="'+address+'" s="'+(options.percentColumns?.[c]?2:0)+'" t="n"><v>'+value+'</v></c>';
+    }
+    return '<c r="'+address+'" s="'+(index<headerDepth?1:0)+'" t="inlineStr"><is><t xml:space="preserve">'+spreadsheetText(value)+'</t></is></c>';
+  }
   const rows = [headers, ...data];
   const physical = rowNumbers===undefined?rows.map((_,index)=>index+1):[1,...rowNumbers];
   const last = `${column(headers.length - 1)}${physical.at(-1)}`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}"><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerDepth}" topLeftCell="A${headerDepth+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${headers.map((name, index) => `<col min="${index + 1}" max="${index + 1}" width="${/原文|理由|标准|条件|备注|口径|条款/.test(name) ? 65 : 25}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((row, index) => `<row r="${physical[index]}"${index === 0 ? ' ht="32" customHeight="1"' : ''}>${headers.map((_, c) => `<c r="${column(c)}${physical[index]}" s="${index < headerDepth ? 1 : 0}" t="inlineStr"><is><t xml:space="preserve">${spreadsheetText(row[c])}</t></is></c>`).join('')}</row>`).join('')}</sheetData><autoFilter ref="A${headerDepth}:${last}"/></worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}"><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerDepth}" topLeftCell="A${headerDepth+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${headers.map((name, index) => `<col min="${index + 1}" max="${index + 1}" width="${Number.isFinite(options.widths?.[index])?options.widths[index]:/原文|理由|标准|条件|备注|口径|条款/.test(name) ? 65 : 25}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((row, index) => `<row r="${physical[index]}"${index === 0 ? ' ht="32" customHeight="1"' : ''}>${headers.map((_, c) => cell(row[c],index,c)).join('')}</row>`).join('')}</sheetData><autoFilter ref="A${headerDepth}:${last}"/></worksheet>`;
 }
 
 export async function workbook(sheets) {
@@ -79,9 +87,10 @@ export async function workbook(sheets) {
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
   zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${NS}" xmlns:r="${REL_NS}"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sheet, i) => `<sheet name="${xmlEscape(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
   zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL_NS}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rIdStyles" Type="${REL_NS}/styles" Target="styles.xml"/></Relationships>`);
-  zip.file('xl/styles.xml', `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Microsoft YaHei"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Microsoft YaHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF263348"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  const percentStyle=sheets.some(sheet=>sheet.numeric)?'<xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>':'';
+  zip.file('xl/styles.xml', `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Microsoft YaHei"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Microsoft YaHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF263348"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${percentStyle?3:2}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>${percentStyle}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
   // Encode complete XML before compression: JSZip string chunks can split a UTF-16 surrogate pair.
-  sheets.forEach((sheet, index) => zip.file(`xl/worksheets/sheet${index + 1}.xml`, new TextEncoder().encode(sheetXml(sheet.headers, sheet.rows, sheet.rowNumbers,sheet.headerDepth))));
+  sheets.forEach((sheet, index) => zip.file(`xl/worksheets/sheet${index + 1}.xml`, new TextEncoder().encode(sheetXml(sheet.headers, sheet.rows, sheet.rowNumbers,sheet.headerDepth,sheet))));
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 

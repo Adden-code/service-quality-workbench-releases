@@ -56,7 +56,7 @@ test('legacy snapshots describe added identities and retain frozen extension cou
  const before=structuredClone(snapshot);
  for(const language of ['zh','en']){
   const html=render(state,snapshot,language);
-  assert.match(html,language==='zh'?/原始22列.*共46列.*保留1个原始扩展列/:/22 original columns.*first 46 columns.*1 unchanged original extension columns/);
+  assert.match(html,language==='zh'?/原始22列.*保留1个原始扩展列.*初判和现行结论/:/22 original columns.*1 unchanged original extension columns.*paired AI and current values/);
  }
  delete snapshot.extensions;
  for(const language of ['zh','en'])assert.match(render(state,snapshot,language),language==='zh'?/保留0个原始扩展列/:/0 unchanged original extension columns/);

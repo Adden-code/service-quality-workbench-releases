@@ -1,4 +1,7 @@
 import {createBusinessDeliverySnapshot,buildBusinessDeliveryXlsx} from './business-delivery.mjs';
+import {buildEcDetailsXlsx} from './ec-details-export.mjs';
+import {buildQualityDataXlsx,qualityTasks} from './ai-quality-export.mjs';
+export {buildEcDetailsXlsx,buildQualityDataXlsx};
 import {nativeReportLanguage} from './native-report-locale.mjs';
 import {buildBusinessReportHtml} from './business-report.mjs';
 import {sceneReportSizeWarning} from './scene-report-audit.mjs';
@@ -25,7 +28,7 @@ const savedReportLanguage=job=>job.options?.reportLanguage||job.reportLanguage||
 const message=(zh,en)=>getLocale()==='en'?en:zh;
 const errorMessage=(error,zh,en)=>error?.message?translateError(error):message(zh,en);
 
-export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},download,notify=()=>{},pollMs=1500,buildXlsx=buildBusinessDeliveryXlsx,createSnapshot=createBusinessDeliverySnapshot,buildConsultationXlsx=buildConsultationDeliveryXlsx,createConsultationSnapshot=createConsultationDeliverySnapshot,translationClient,concurrencyStorage}={}){
+export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},download,notify=()=>{},pollMs=1500,buildXlsx=buildEcDetailsXlsx,createSnapshot=createBusinessDeliverySnapshot,buildConsultationXlsx=buildConsultationDeliveryXlsx,createConsultationSnapshot=createConsultationDeliverySnapshot,translationClient,concurrencyStorage}={}){
   if(typeof api!=='function'||typeof getState!=='function'||typeof getUI!=='function'||typeof download!=='function')throw new TypeError('业务导出管理器缺少必要依赖。');
   let active=false,disposed=false,epoch=0,timer=null,nodeVersion=0,hydratedKey='',defaultedLanguage=false,lastLocale=getLocale();
   const controllers=new Set(),pendingIds=new Map(),derivedIds=new Map(),authorizedDerivedBases=new Set(),translationRecoveries=new Set(),rejectedDerivedIds=new Set();
@@ -274,6 +277,25 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     try{const detail=await request(`/api/${stage==='report'?'translation-jobs':'report-jobs'}/${encodeURIComponent(jobId)}/nodes/${encodeURIComponent(id)}`);if(current(version,options)&&nodeVersion===nodeTicket&&(stage==='report'?model.translationJob?.id:model.job?.id)===jobId){model.nodeDetail=detail;render();}}
     catch(error){if(current(version,options)&&nodeVersion===nodeTicket&&!aborted(error)){model.error=errorMessage(error,'读取节点详情失败。','Could not read saved node details.');render();}}
   }
+  async function downloadQuality(){
+    const filters=getUI().qualityExport??={};
+    if(filters.busy)return;
+    const state=getState(),language=getLocale(),options={...filters,language},tasks=qualityTasks(state,options);
+    filters.busy=true;render();
+    try{
+      // Only local, read-only metadata. Never infer the old engine from the current preference.
+      const runs=[];
+      for(const task of tasks){
+        const response=await api('/api/workflow/runs?compact=1&taskId='+encodeURIComponent(task.id)).catch(()=>null);
+        for(const {id,taskId,parentRunId,engine} of response?.runs||[])runs.push({id,taskId,parentRunId,engine});
+      }
+      const bytes=await buildQualityDataXlsx(state,{...options,runs});
+      if(disposed)return;
+      await download(bytes,(language==='en'?'AI-quality-data':'AI质量数据')+'-'+new Date().toISOString().slice(0,10)+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      notify(message('已导出本机 AI 质量数据。','AI quality data exported from local records.'));
+    }catch(error){notify(error.message||message('请检查所选任务与日期。','Check the selected tasks and dates.'),true);}
+    finally{filters.busy=false;render();}
+  }
   async function downloadFile(kind){
     if(!model.job||model.downloading){if(!model.job)notify(message('请先生成业务交付物。','Generate business deliverables first.'),true);return;}
     const options=selection(),version=epoch,job=model.job;model.downloading=true;model.error='';render();
@@ -283,11 +305,17 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       const {snapshot,enrichment={}}=result,latestJob=result.job||job,prefix=options.reportLanguage==='en'?`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI-initial':'human-combined'}_English`:`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI初判':'人工综合'}_${snapshot.targetLang==='en'?'英文':'中文'}`;
       const consultation=snapshot.deliveryType==='consultation-v1';
       const reportOptions={language:options.reportLanguage,translations:model.translationResult?.translations||[],translationJob:model.translationJob||undefined,job:latestJob,environment:options.reportLanguage==='en'?'Local standalone workbench':'本机独立工作台'};
-      const data=kind==='xlsx'?await(consultation?buildConsultationXlsx:buildXlsx)(snapshot,enrichment,reportOptions):buildBusinessReportHtml(snapshot,enrichment,reportOptions);
+      if(kind==='audit'&&(consultation||getUI().businessAuditTaskId!==snapshot.taskId))return;
+      const fresh=kind==='current';
+      const currentSnapshot=fresh?createSnapshot(getState(),{taskId:snapshot.taskId,targetLang:snapshot.targetLang,conclusionMode:'combined'}):snapshot;
+      const data=kind==='html'?buildBusinessReportHtml(snapshot,enrichment,reportOptions):
+        await (consultation?buildConsultationXlsx:kind==='audit'?buildBusinessDeliveryXlsx:buildXlsx)(currentSnapshot,enrichment,reportOptions);
       if(!current(version,options)||model.job?.id!==job.id)return;
-      const suffix=options.reportLanguage==='en'?(kind==='xlsx'?'inspection-details.xlsx':consultation?'product-consultation-quality-report.html':'ecommerce-review-quality-report.html'):(kind==='xlsx'?'业务检核明细.xlsx':consultation?'新品质检报告.html':'电商评价管理质检报告.html');
-      await download(data,`${prefix}_${suffix}`,kind==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/html;charset=utf-8');
-      const completion=terminal(latestJob.status)?message('已下载本次冻结快照的业务交付文件；缺失内容会明确标记。','Downloaded the frozen report snapshot. Missing content is marked explicitly.'):message('已下载当前已保存结果；尚未完成的分析和译文会明确标记。','Downloaded the saved partial results. Incomplete analysis and translations are marked explicitly.');
+      const suffix=kind==='audit'?(options.reportLanguage==='en'?'full-audit.xlsx':'完整审计.xlsx'):
+        fresh?(options.reportLanguage==='en'?'current-details.xlsx':'当前结果明细.xlsx'):
+        options.reportLanguage==='en'?(kind==='xlsx'?'inspection-details.xlsx':consultation?'product-consultation-quality-report.html':'ecommerce-review-quality-report.html'):(kind==='xlsx'?'业务检核明细.xlsx':consultation?'新品质检报告.html':'电商评价管理质检报告.html');
+      await download(data,`${prefix}_${suffix}`,kind!=='html'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/html;charset=utf-8');
+      const completion=fresh?message('已按当前结果导出，原报告与已存交付保持不变。','Current results exported. The saved delivery is unchanged.'):terminal(latestJob.status)?message('已下载本次冻结快照的业务交付文件；缺失内容会明确标记。','Downloaded the frozen report snapshot. Missing content is marked explicitly.'):message('已下载当前已保存结果；尚未完成的分析和译文会明确标记。','Downloaded the saved partial results. Incomplete analysis and translations are marked explicitly.');
       const translationSummary=businessTranslationSummary(enrichment.translationStats);
       const sizeWarning=kind==='html'?sceneReportSizeWarning(data,options.reportLanguage):null;
       notify([completion,translationSummary,sizeWarning?.message].filter(Boolean).join(' '),!!sizeWarning);
@@ -299,7 +327,11 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     view(state,ui){const options=selection();if(model.result&&matches(model.job,options))markStale(model.result.snapshot);const scopedModel=model.historyTaskId&&model.historyTaskId!==options.taskId?emptyModel():model;return businessExportView(state,ui,scopedModel.job&&!matches(scopedModel.job,options)?{...scopedModel,job:null,result:null,nodeDetail:null,stale:false,translationJob:null,translationResult:null,translationError:'',notice:''}:scopedModel);},
     setActive(value){const next=!!value;if(disposed)return;if(next===active){if(active&&hydratedKey!==keyOf(selection())){invalidate();authorizedDerivedBases.clear();model.busy=false;model.downloading=false;void hydrate({restore:false});}return;}active=next;if(!active){invalidate();authorizedDerivedBases.clear();model.busy=false;model.downloading=false;model.loading=false;model.historyLoading=false;return;}void hydrate();},
     async handleAction(action,button){
-      if(disposed||!String(action).startsWith('business-'))return false;
+      if(disposed)return false;
+      if(action==='quality-toggle'){getUI().qualityExpanded=!getUI().qualityExpanded;render();return true;}
+      if(action==='quality-download'){await downloadQuality();return true;}
+      if(action==='quality-reset'){if(!getUI().qualityExport?.busy)getUI().qualityExport={};render();return true;}
+      if(!String(action).startsWith('business-'))return false;
       if(action==='business-generate')await generate();
       else if(action==='business-job-mount')await mountJob(button?.dataset?.jobId);
       else if(action==='business-history-refresh'){if(!model.busy&&!model.downloading){invalidate();authorizedDerivedBases.clear();await hydrate({restore:false});}}
@@ -307,6 +339,8 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       else if(action==='business-pause')await control('pause',button?.dataset?.stage);
       else if(action==='business-resume')await control('resume',button?.dataset?.stage);
       else if(action==='business-retry')await control('retry',button?.dataset?.stage);
+      else if(action==='business-download-audit')await downloadFile('audit');
+      else if(action==='business-current-details')await downloadFile('current');
       else if(action==='business-download-xlsx')await downloadFile('xlsx');
       else if(action==='business-download-html')await downloadFile('html');
       else if(action==='business-node')await inspectNode(button);
@@ -315,6 +349,16 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       return true;
     },
     handleChange(id,value){
+      if(id==='business-audit'){getUI().businessAuditTaskId=value?selection().taskId:'';render();return true;}
+      if(id==='quality-from'||id==='quality-to'||id?.startsWith('quality-task-')){
+        const q=getUI().qualityExport??={};
+        if(id.startsWith('quality-task-')){
+          const selected=new Set(q.taskIds||[]),taskId=id.slice('quality-task-'.length);
+          if(value)selected.add(taskId);else selected.delete(taskId);
+          q.taskIds=[...selected];
+        }else q[id.slice('quality-'.length)]=value;
+        return true;
+      }
       if(id==='business-concurrency'){const concurrency=Number(value);if(!disposed&&validBusinessConcurrency(concurrency)&&!model.busy&&model.job?.status!=='running'){getUI().businessConcurrency=concurrency;writeBusinessConcurrencyPreference(concurrency,concurrencyStorage);render();}return true;}
       const fields={'business-task':'businessTaskId','business-conclusion-mode':'businessConclusionMode','business-target-lang':'businessTargetLang','business-report-language':'businessReportLanguage','business-role-evidence-mode':'businessRoleEvidenceMode'};
       if(disposed||!Object.hasOwn(fields,id))return false;const key=fields[id];
@@ -323,6 +367,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       if(key==='businessRoleEvidenceMode'&&(![CUSTOMER_ONLY,CONVERSATION_UNVERIFIED].includes(value)||!isConsultationTask(getState(),getState().tasks.find(task=>task.id===getUI().businessTaskId))))return false;
       if(key==='businessConclusionMode'&&!['ai','combined'].includes(value)||['businessTargetLang','businessReportLanguage'].includes(key)&&!['zh','en'].includes(value))return false;
       if(getUI()[key]===value)return true;
+      getUI().businessAuditTaskId='';
       getUI()[key]=value;getUI().businessJobId='';if(key==='businessTaskId')getUI().businessRoleEvidenceMode=CUSTOMER_ONLY;if(key==='businessReportLanguage'){defaultedLanguage=false;getUI().businessTargetLang=value;}invalidate();authorizedDerivedBases.clear();resetCurrent(getUI().businessTaskId);hydratedKey=keyOf(selection());render();if(active)void hydrate({restore:key==='businessTaskId'});return true;
     },
     close(){if(disposed)return;active=false;disposed=true;invalidate();},

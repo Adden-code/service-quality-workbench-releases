@@ -11,6 +11,7 @@ const {createWorkbenchServer}=await runtimeModule('server.mjs');
 const {createWorkspaceStore}=await runtimeModule('server/workspace-store.mjs');
 const {autoActivateNativePilotMaterials}=await runtimeModule('server/native-pilot-materials.mjs');
 const {createAiService}=await runtimeModule('server/ai-service.mjs');
+const {createWorkflowTraceStore}=await runtimeModule('server/workflow-traces.mjs');
 const {createArkClient}=await runtimeModule('server/ark-client.mjs');
 const {createReportJobs}=await runtimeModule('server/report-jobs.mjs');
 const {createImportedTask}=await runtimeModule('public/domain.mjs');
@@ -92,8 +93,8 @@ async function reviewAll(store,task,language){
 }
 for(const language of ['zh','en'])for(const scene of ['新品产品咨询','电商评论回复'])test(`full 52-material pilot ${language} ${scene}: ordinary import, AI, human review, report, restart and browser downloads`,{skip},async t=>{
  const key=(scene==='新品产品咨询'?'np':'ec')+'-'+language;await fs.mkdir(output,{recursive:true});const dir=await fs.mkdtemp(path.join(output,key+'-')),dataDir=path.join(dir,'workspace'),requests=[],modelFailures=[];
- let store,ai,reports,server,browser;
- t.after(async()=>{await browser?.close();if(server)await new Promise(resolve=>server.close(resolve));await reports?.close();await ai?.close();await store?.close();});
+ let store,ai,reports,server,browser,traceStore;
+ t.after(async()=>{await browser?.close();if(server)await new Promise(resolve=>server.close(resolve));await reports?.close();await ai?.close();await traceStore?.close();await store?.close();});
  const client=createArkClient({fetchImpl:async(_url,options)=>{const body=JSON.parse(options.body),data=JSON.parse(body.messages[1].content);requests.push({system:body.messages[0].content,data});try{if(data.contract==='native-language-v1'||data.contract==='native-report-v1')if(language==='en')assert.doesNotMatch(body.messages[0].content,/\p{Script=Han}/u);return envelope(reply(data,language));}catch(e){modelFailures.push(e.message);throw e;}}});
  store=await createWorkspaceStore({dataDir,catalogSeed,sceneSeed,nativeLanguageStage:4});await store.enableLanguageGovernance();let current=await store.read();await store.selectLanguage({baseRevision:current.revision,operationId:'select-'+key,actor:'SYNTHETIC TEST',language});current=await autoActivateNativePilotMaterials(store,bundle);
  const activation=current.state.languageAudit.at(-1);assert.equal(activation.action,'activate-pilot-materials');assert.equal(activation.actor,'system-pilot-auto');assert.equal(activation.reason,'项目组统一授权先行试用');assert.equal(activation.after.acknowledgeUnreviewed,true);assert.equal(activation.after.bundleHash,languageHash(bundle));assert.equal(activation.after.materialStatus,'pilot-unreviewed');
@@ -102,7 +103,7 @@ for(const language of ['zh','en'])for(const scene of ['新品产品咨询','电�
  const next=createImportedTask(current.state,{name:'SYNTHETIC FULLFLOW '+key,source,sessions:input.sessions,basisSnapshot:basis,reviewer:'SYNTHETIC REVIEWER',now:new Date().toISOString(),executionSettings:{concurrency:1}});let saved=await store.save({baseRevision:current.revision,mutationId:'create-'+key,state:next,catalog:current.catalog}),task=saved.state.tasks[0];
  const frozenBefore=JSON.stringify(task.executionSnapshot),originals=JSON.stringify(saved.state.sessions.map(s=>s.turns));
  if(scene==='电商评论回复'){const reference=task.executionSnapshot.configuration.referenceMaterials[0],frozen=await store.readNativeMaterial(task),material=frozen.paired.find(m=>m.id===reference.id);assert.ok(material,'EC referenceMaterials must be included in the frozen native package');assert.equal(material.sourceHash,languageHash(reference));}
- ai=await createAiService({store,modelConfig,client,maxAttempts:2,retryDelayMs:0});await ai.start(task.id,'synthetic-fullflow-'+key);await ai.waitForIdle();saved=await store.read();task=saved.state.tasks[0];assert.equal(task.aiStatus,'completed',JSON.stringify({queue:task.aiQueue,modelFailures}));assert.equal(JSON.stringify(saved.state.sessions.map(s=>s.turns)),originals);assert.equal(JSON.stringify(task.executionSnapshot),frozenBefore);
+ traceStore=await createWorkflowTraceStore({dataDir});ai=await createAiService({store,modelConfig,client,traceStore,maxAttempts:2,retryDelayMs:0});await ai.start(task.id,'synthetic-fullflow-'+key);await ai.waitForIdle();saved=await store.read();task=saved.state.tasks[0];assert.equal(task.aiStatus,'completed',JSON.stringify({queue:task.aiQueue,modelFailures}));assert.equal(JSON.stringify(saved.state.sessions.map(s=>s.turns)),originals);assert.equal(JSON.stringify(task.executionSnapshot),frozenBefore);
  await reviewAll(store,task,language);saved=await store.read();assert.ok(saved.state.sessions.every(s=>s.review.status==='已确认'));
  reports=await createReportJobs({dataDir,store,modelConfig,client,maxAttempts:2,retryDelayMs:0,onError:e=>modelFailures.push(e.stack)});const jobId='fullflow-'+key;await reports.create({jobId,taskId:task.id,targetLang:language,reportLanguage:language});await reports.waitForIdle();const result=await reports.getResult(jobId);
  await fs.writeFile(path.join(dir,'result.json'),JSON.stringify(result,null,2));await fs.writeFile(path.join(dir,'model-requests.json'),JSON.stringify(requests,null,2));
@@ -111,11 +112,35 @@ for(const language of ['zh','en'])for(const scene of ['新品产品咨询','电�
  if(scene==='新品产品咨询')for(const capability of ['intent','demandSummary','negativeVoice'])assert.ok(requests.some(r=>r.data.capability===capability&&r.data.contract==='native-language-v1'),'Full configured NP report reuses native '+capability);
  if(scene==='电商评论回复'){const highlight=requests.find(r=>r.data.kind==='caseHighlights').data.input;assert.equal(highlight.referenceMaterials[0].id,'EC-REPLY-STRATEGIES');assert.equal(highlight.referenceMaterials[0].sections.length,19);if(language==='en')assert.doesNotMatch(highlight.referenceMaterials[0].sections.map(s=>s.text).join('\n'),/\p{Script=Han}/u);}
  const html=buildBusinessReportHtml(result.snapshot,result.enrichment,{language,job:result.job}),xlsx=await buildBusinessDeliveryXlsx(result.snapshot,result.enrichment,{language});await fs.writeFile(path.join(dir,'report.html'),html);await fs.writeFile(path.join(dir,'details.xlsx'),xlsx);assert.match(html,new RegExp(`<html lang="${language==='en'?'en':'zh-CN'}"`));assert.doesNotMatch(html,/\[Translation missing\]|\[Translation unavailable|\[Untranslated:|Translation pending/);assert.ok(JSON.stringify(await readXlsx(xlsx)).includes('SYNTHETIC-ISSUE'));assert.deepEqual(modelFailures,[]);
- const callCount=requests.length;await reports.close();reports=null;await ai.close();ai=null;await store.close();store=null;
+ const callCount=requests.length;await reports.close();reports=null;await ai.close();ai=null;await traceStore.close();traceStore=null;await store.close();store=null;
  store=await createWorkspaceStore({dataDir,nativeLanguageStage:4});assert.equal(JSON.stringify((await store.read()).state.tasks[0].executionSnapshot),frozenBefore);reports=await createReportJobs({dataDir,store,modelConfig,client,retryDelayMs:0});assert.deepEqual(await reports.getResult(jobId),result);assert.equal(requests.length,callCount);await reports.close();reports=null;await store.close();store=null;
  server=await createWorkbenchServer({dataDir,nativeLanguageStage:4,catalogSeed:null,sceneSeed:null,automaticBuiltinUpgrade:false,arkClient:client,modelConfig});server.listen(0,'127.0.0.1');await once(server,'listening');const origin='http://127.0.0.1:'+server.address().port;
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'C:/Users/42910/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe'});const page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}}),pageErrors=[],external=[];page.on('pageerror',e=>pageErrors.push(e.message));await page.route('**/*',route=>{if(/^https?:/.test(route.request().url())&&!route.request().url().startsWith(origin)){external.push(route.request().url());return route.abort();}return route.continue();});
  await page.goto(origin);await page.locator('[data-native-readiness="ready"]').waitFor();await page.locator('.nav-link[data-act="nav"][data-page="exports"]').click();await page.locator(`[data-act="business-job-mount"][data-job-id="${jobId}"]`).waitFor();await page.locator(`[data-act="business-job-mount"][data-job-id="${jobId}"]`).click();
  for(const [action,extension]of [['business-download-html','html'],['business-download-xlsx','xlsx']]){const button=page.locator(`[data-act="${action}"]`);await button.waitFor();await page.waitForFunction(a=>!document.querySelector(`[data-act="${a}"]`).disabled,action);const downloadPromise=page.waitForEvent('download');await button.click();const download=await downloadPromise;await download.saveAs(path.join(dir,'mounted-download.'+extension));assert.equal(await download.failure(),null);}
- const mountedHtml=await fs.readFile(path.join(dir,'mounted-download.html'),'utf8'),mountedSheets=await readXlsx(await fs.readFile(path.join(dir,'mounted-download.xlsx')));assert.match(mountedHtml,new RegExp(`<html lang="${language==='en'?'en':'zh-CN'}"`));assert.doesNotMatch(mountedHtml,/\[Translation missing\]|\[Translation unavailable|\[Untranslated:|Translation pending/);assert.ok(JSON.stringify(mountedSheets).includes('SYNTHETIC-ISSUE'));assert.doesNotMatch(JSON.stringify(mountedSheets),/Translation missing|Translation unavailable|Translation pending|Untranslated:/);assert.equal(requests.length,callCount,'Mounting/downloading must not rerun native inspection or report analysis');assert.deepEqual(external,[]);assert.deepEqual(pageErrors,[]);await page.screenshot({path:path.join(dir,'mounted-deliverable.png'),fullPage:true});await fs.writeFile(path.join(dir,'verification.json'),JSON.stringify({status:'passed',runtimeRoot,scene,language,materials:bundle.materials.length,model:'scripted-local-only',externalModelCalls:0,jobId,kinds:[...kinds],pageErrors,external},null,2));
+ const mountedHtml=await fs.readFile(path.join(dir,'mounted-download.html'),'utf8'),mountedSheets=await readXlsx(await fs.readFile(path.join(dir,'mounted-download.xlsx')));assert.match(mountedHtml,new RegExp(`<html lang="${language==='en'?'en':'zh-CN'}"`));assert.doesNotMatch(mountedHtml,/\[Translation missing\]|\[Translation unavailable|\[Untranslated:|Translation pending/);assert.ok(JSON.stringify(mountedSheets).includes('SYNTHETIC-ISSUE'));assert.doesNotMatch(JSON.stringify(mountedSheets),/Translation missing|Translation unavailable|Translation pending|Untranslated:/);
+ if(scene==='电商评论回复'){
+  const en=language==='en';
+  assert.deepEqual(Object.keys(mountedSheets),en?['Inspection details','Field Guide']:['检核明细','字段说明']);
+  const readDownload=async(action,file)=>{
+   const captured=page.waitForEvent('download',{timeout:15000});
+   await page.locator('[data-act="'+action+'"]').click();
+   const saved=await captured,filename=path.join(dir,file+'.xlsx');
+   await saved.saveAs(filename);
+   return readXlsx(await fs.readFile(filename));
+  };
+  assert.equal(await page.locator('[data-act="business-download-audit"]').count(),0);
+  await page.locator('#business-audit').check();
+  const audit=await readDownload('business-download-audit','audit');
+  assert.ok(Object.keys(audit).length>=8);
+  assert.ok(audit[en?'Result provenance':'判定来源与分流']);
+  await page.locator('[data-act="quality-toggle"]').click();
+  await page.locator('.qe-tasks input').first().check();
+  const quality=await readDownload('quality-download','quality');
+  assert.equal(quality[en?'Item details':'逐项明细'].length,17);
+  const sessions=quality[en?'Sessions':'会话明细'];
+  assert.equal(sessions.length,3);
+  assert.equal(sessions[1][sessions[0].indexOf(en?'Engine':'引擎')],'native-node');
+ }
+ assert.equal(requests.length,callCount,'Mounting/downloading must not rerun native inspection or report analysis');assert.deepEqual(external,[]);assert.deepEqual(pageErrors,[]);await page.screenshot({path:path.join(dir,'mounted-deliverable.png'),fullPage:true});await fs.writeFile(path.join(dir,'verification.json'),JSON.stringify({status:'passed',runtimeRoot,scene,language,materials:bundle.materials.length,model:'scripted-local-only',externalModelCalls:0,jobId,kinds:[...kinds],pageErrors,external},null,2));
 });

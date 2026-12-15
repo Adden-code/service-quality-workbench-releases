@@ -93,6 +93,11 @@ function aggregate(records){
     ruleStats:BUSINESS_RULES.map((rule,index)=>({id:rule.id,label:rule.label,shortLabel:rule.shortLabel,ai:stats('ai',index),final:stats('final',index)}))};
 }
 
+// Reuse the exact same precedence when a paired export opens an AI-only snapshot.
+export function deliveryResults(record,conclusionMode){
+  return BUSINESS_RULES.map((_,index)=>clone(conclusionMode==='ai'?record.ai[index]:record.routing?record.confirmed[index].source!=='none'?record.confirmed[index]:record.routing.aiFinal||record.routing.exemptRuleIds?.includes(record.ai[index].id)?{...record.ai[index],source:'ai_final'}:pendingHumanResult(record.ai[index],record.routing):record.confirmed[index].source!=='none'?record.confirmed[index]:record.historical[index].source!=='none'?record.historical[index]:record.ai[index]));
+}
+
 export function createBusinessDeliverySnapshot(state,{taskId,conclusionMode='combined',targetLang='zh',roleEvidenceMode,original,now=new Date().toISOString()}={}){
   if(isVoidedTask(state?.tasks?.find(task=>task.id===taskId)))throw new Error('作废任务仅供追溯，不能生成新交付物。');
   if(!['ai','combined'].includes(conclusionMode))throw new Error('结论口径须为AI初判或综合人工口径。');
@@ -112,7 +117,7 @@ export function createBusinessDeliverySnapshot(state,{taskId,conclusionMode='com
   if(task.source?.sha256&&task.source.sha256!==first.fileSha256)throw new Error('业务任务原文件摘要与行来源不一致。');
   const basis=getTaskBasis(state,task),records=sessions.map(session=>recordSnapshot(state,task,session,basis,targetLang)).sort((a,b)=>a.sourceRow-b.sourceRow);
   for(const record of records){
-    record.final=BUSINESS_RULES.map((_,index)=>clone(conclusionMode==='ai'?record.ai[index]:record.routing?record.confirmed[index].source!=='none'?record.confirmed[index]:record.routing.aiFinal||record.routing.exemptRuleIds?.includes(record.ai[index].id)?{...record.ai[index],source:'ai_final'}:pendingHumanResult(record.ai[index],record.routing):record.confirmed[index].source!=='none'?record.confirmed[index]:record.historical[index].source!=='none'?record.historical[index]:record.ai[index]));
+    record.final=deliveryResults(record,conclusionMode);
     record.finalOverall=conclusionMode!=='ai'&&task.reviewPolicy?.version===3&&record.routing?.needsReview?'待判定':overall(record.final,!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied');
     record.summary=!isBusinessEcommerceBasis(basis)&&record.replyStatus==='unreplied'?'回复正文和首次回复时间均为空，未回复单列，不作为质量通过或不通过。':record.final.filter(result=>result.verdict==='不通过').map(result=>{
       const index=EC_RULE_IDS.indexOf(result.id),changed=record.hasAI&&['confirmed','human_confirmed','human_changed','historical'].includes(result.source)&&result.verdict!==record.ai[index].verdict;
