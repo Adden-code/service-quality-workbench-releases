@@ -1,5 +1,6 @@
 import {aggregateRuleId,failOnlyAggregate,sceneOverall} from './scene-aggregate.mjs';
 import {appendEvidenceSheets} from './evidence-audit.mjs';
+import {localTranslationCell} from './delivery-translation-status.mjs';
 import {sceneDeliverySnapshot,configuredDelivery,buildSceneDeliveryXlsx} from './scene-delivery.mjs';
 import {isProcessedUnknown} from './pending-resolution.mjs';
 import {hasCompletedAI} from './domain.mjs';
@@ -193,10 +194,10 @@ export async function buildConsultationDeliveryXlsx(snapshot,enrichment={},optio
  const headers=consultationDeliveryHeaders(snapshot),records=new Map(snapshot.records.map(row=>[row.id,row])),config=consultationConfiguration(snapshot),needsAnalysis=consultationNeedsAnalysis(snapshot);
  const rows=[...snapshot.original.rows].sort((a,b)=>a.sourceRow-b.sourceRow).map(source=>{
   const record=records.get(source.recordId),values=Array.from({length:snapshot.original.headers.length},(_,index)=>source.values[index]??'');
-  return[...values,translated(enrichment.translations?.[record.id]?.conversation,record.conversation,snapshot.targetLang),...selectedAnalysisValues(config,enrichment.consultationAnalysis?.[record.id],record,unverifiedRoleEvidence(snapshot)),...customFieldValues(config,enrichment.scenarioFields?.[record.id],record),...record.final.map(item=>item.verdict),record.finalOverall,record.summary];
+  return[...values,localTranslationCell(translated(enrichment.translations?.[record.id]?.conversation,record.conversation,snapshot.targetLang),enrichment.translations?.[record.id]?.conversation,record.conversation),...selectedAnalysisValues(config,enrichment.consultationAnalysis?.[record.id],record,unverifiedRoleEvidence(snapshot)),...customFieldValues(config,enrichment.scenarioFields?.[record.id],record),...record.final.map(item=>item.verdict),record.finalOverall,record.summary];
  });
  if(headers.length>16384||rows.some(row=>row.length!==headers.length))fail('产品咨询明细列结构无效或超过Excel列上限。');
- const notes=[['任务',snapshot.taskName],['源文件',snapshot.source.name],['源文件SHA256',snapshot.source.sha256],['源工作表',snapshot.original.sheetName],['源表头物理行',snapshot.original.headerRow],['生成时间',snapshot.createdAt],['结论口径',snapshot.basis.finalPolicy],['历史人工',snapshot.basis.historicalPolicy],['统计单位','统计按内部会话ID去重；同一会话映射多个源行时，各行重复完整会话分析和质检结果，不可按导出行数重复统计。'],['原始数据','主表表头置于第1行，源数据沿用真实源物理行号；完整保留全部源列值，不用重组字段替换原表。'],['通过率','通过/(通过+不通过)；NA仅表示规则真实不适用，待判定单列。全部NA的会话整体NA，未知结果不视作NA或通过。'],['冻结依据',JSON.stringify(snapshot.basis)],['产品来源',JSON.stringify(snapshot.basis.productSourceCounts)],['极端时效案例',snapshot.basis.timeSelectionNotice],['翻译与分析','模型辅助生成，须结合原文复核；失败或未完成译文留空，分析未完成不代表没有负向声音。']];
+ const notes=[['任务',snapshot.taskName],['源文件',snapshot.source.name],['源文件SHA256',snapshot.source.sha256],['源工作表',snapshot.original.sheetName],['源表头物理行',snapshot.original.headerRow],['生成时间',snapshot.createdAt],['结论口径',snapshot.basis.finalPolicy],['历史人工',snapshot.basis.historicalPolicy],['统计单位','统计按内部会话ID去重；同一会话映射多个源行时，各行重复完整会话分析和质检结果，不可按导出行数重复统计。'],['原始数据','主表表头置于第1行，源数据沿用真实源物理行号；完整保留全部源列值，不用重组字段替换原表。'],['通过率','通过/(通过+不通过)；NA仅表示规则真实不适用，待判定单列。全部NA的会话整体NA，未知结果不视作NA或通过。'],['冻结依据',JSON.stringify(snapshot.basis)],['产品来源',JSON.stringify(snapshot.basis.productSourceCounts)],['极端时效案例',snapshot.basis.timeSelectionNotice],['翻译与分析','模型辅助生成，须结合原文复核；翻译失败或未完成时显示原文并标注待补译，分析未完成不代表没有负向声音。']];
  if(config.scenario)notes.push(['场景配置',JSON.stringify(config.scenario)],['报告标题',config.report.title],['报告分组',JSON.stringify(snapshot.basis.grouping)],['报告模块',config.report.sections.join('、')],['选择分析字段',JSON.stringify(config.analysisFields)],['自定义分析字段',JSON.stringify(config.customFields)]);
  if(unverifiedRoleEvidence(snapshot))notes.unshift(['引用口径',CONVERSATION_UNVERIFIED],['会话原文 / 角色未核验',roleEvidenceNotice('zh',snapshot)]);
  if(isRawReport(snapshot))notes.unshift(...rawReportNotices(snapshot).map((notice,index)=>[['原文证据','来源时间','自评门槛','金标准对照'][index]||'执行状态',notice]));

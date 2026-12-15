@@ -106,6 +106,39 @@ test('0113 report partial translations survive restart and missing-only retry',a
  assert.equal(result.enrichment.translationStats.completedTexts,1);assert.ok(result.enrichment.translationStats.failedTexts>0);await f.restart();result=await f.service.getResult('partial-report');assert.equal(result.enrichment.translationStats.completedTexts,1);
  partial=false;const start=f.calls.length;await f.service.retry('partial-report');await f.service.waitForIdle();result=await f.service.getResult('partial-report');assert.equal(result.job.status,'completed');assert.ok(f.calls.slice(start).filter(c=>c.kind==='translation').every(c=>!c.input.items.some(i=>i.id===accepted)));
 });
+for (const damage of ['one-item','invalid-envelope']) test('01140 mixed-source export isolates '+damage+' and retries only failed text after restart without cache',async t=>{
+ const state=inputState(),samples=['很好用，物流很快。','Cukup baik tetapi paket belum tiba.','The replacement arrived.'];
+ for(const [index,session] of state.sessions.entries()){
+  session.ecommerce.raw[8]=samples[index];
+  Object.assign(session,ecommerceSourceProjection(session.ecommerce));
+ }
+ let damaged=true;
+ const f=await fixture(t,{hook:({kind,input})=>{
+  if(kind!=='translation')return answer(kind,input);
+  if(damaged&&damage==='invalid-envelope'&&input.items.some(x=>x.text===samples[1]))throw Object.assign(Error('synthetic broken JSON'),{code:'INVALID_OUTPUT'});
+  return {items:input.items.map(({id,text})=>({id,isTargetLanguage:text===samples[0],detectedLanguage:text===samples[0]?'zh':text===samples[1]?'id':'en',translation:text===samples[0]?text:damaged&&text===samples[1]?null:'有效译文'}))};
+ }});
+ f.setState(state);
+ const jobId='mixed-'+damage;
+ await f.service.create({jobId,taskId:f.taskId,targetLang:'zh'});await f.service.waitForIdle();
+ const {snapshot,enrichment,job}=await f.service.getResult(jobId),ids=snapshot.records.map(r=>r.id);
+ assert.equal(job.status,'completed_with_warnings');
+ assert.deepEqual(ids.map(id=>enrichment.translations[id].comment.status),['same','failed','translated']);
+ assert.ok(ids.every(id=>enrichment.translations[id].reply.text==='有效译文'));
+ assert.equal(enrichment.translationStats.affectedRecords,1);
+ assert.deepEqual(enrichment.warnings.find(w=>w.kind==='translation').recordIds,[ids[1]]);
+ assert.deepEqual(enrichment.warnings.find(w=>w.kind==='translation').sourceRows,[4]);
+ assert.deepEqual(snapshot.records.map(x=>x.raw22[8]),samples);
+ const saved=JSON.stringify(snapshot);damaged=false;
+ const cache=path.join(f.dir,'report-cache');
+ if((await fs.readdir(f.dir)).includes('report-cache'))await fs.rename(cache,path.join(f.dir,'cache-offline'));
+ await f.restart();const start=f.calls.length;
+ await f.service.retry(jobId);await f.service.waitForIdle();
+ assert.deepEqual(f.calls.slice(start).map(c=>[c.kind,...c.input.items.map(i=>i.text)]),[['translation',samples[1]]]);
+ const complete=await f.service.getResult(jobId);
+ assert.equal(complete.job.status,'completed');assert.equal(complete.enrichment.translationStats.failedTexts,0);
+ assert.equal(JSON.stringify(complete.snapshot),saved);
+});
 test('business report job deduplicates translations, freezes both exports and persists without model keys',async t=>{
  const f=await fixture(t),input={jobId:'report-first',taskId:f.taskId,conclusionMode:'combined',targetLang:'zh'};
  await f.service.create(input);await f.service.waitForIdle();const job=await f.service.get(input.jobId),result=await f.service.getResult(input.jobId);
@@ -118,7 +151,9 @@ test('business report job deduplicates translations, freezes both exports and pe
 });
 test('invalid output retries then succeeds while persistent failures leave exportable blanks and warnings',async t=>{
  let translations=0;const f=await fixture(t,{hook:request=>{if(request.kind==='translation'&&++translations===1)throw Object.assign(new Error('generated bad JSON'),{code:'INVALID_OUTPUT'});return answer(request.kind,request.input);}});
- await f.service.create({jobId:'retry-success',taskId:f.taskId});await f.service.waitForIdle();assert.equal((await f.service.get('retry-success')).status,'completed');assert.equal(translations,2);
+ await f.service.create({jobId:'retry-success',taskId:f.taskId});await f.service.waitForIdle();assert.equal((await f.service.get('retry-success')).status,'completed');const requests=f.calls.filter(c=>c.kind==='translation').map(c=>c.input.items);
+ assert.equal(translations,1+requests[0].length);
+ assert.deepEqual(requests.slice(1),requests[0].map(item=>[item]),'retry every failed segment exactly once');
  const g=await fixture(t,{hook:request=>{if(request.kind==='translation')throw Object.assign(new Error('invalid output'),{code:'INVALID_OUTPUT'});return answer(request.kind,request.input);}});
  await g.service.create({jobId:'retry-fails',taskId:g.taskId});await g.service.waitForIdle();const result=await g.service.getResult('retry-fails');assert.equal(result.job.status,'completed_with_warnings');assert.ok(result.enrichment.translationStats.failedTexts>0);assert.ok(result.enrichment.translationStats.affectedRecords>0);assert.equal(result.snapshot.records.length,3);
 });

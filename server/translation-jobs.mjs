@@ -2,7 +2,7 @@ import {MODEL_NETWORK_MESSAGES,MODEL_NETWORK_STOP_CODES,MODEL_NETWORK_RETRY_CODE
 import {activeDesktopJobCount} from './desktop-activity.mjs';
 import {deliveryUnitProgress,projectIncompleteDelivery,adoptIncompleteDelivery} from './delivery-progress.mjs';
 import {createJobScheduler,validJobConcurrency,serialOperations} from './bounded-job-scheduler.mjs';
-import {validatePartialReportResult} from './report-enrichment.mjs';
+import {completeTranslationItems,verifiedTranslationItems} from './translation-isolation.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createTranslationJobStore,translationStorageError} from './translation-job-store.mjs';
 import {TranslationJobError,translationJobId,translationSource,freezeTranslationSource,translationHash} from './translation-source.mjs';
@@ -71,7 +71,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
    unit.notApplicable=Array.isArray(output?.items)&&output.items.length>0&&output.items.every(item=>item.isTargetLanguage===true);
    if(job.targetLang!=='en')continue;
    try{validateOutput(output,unitInput(job,unit,prepared));}
-   catch(error){if(error.code!=='INVALID_OUTPUT')throw error;rejectSavedOutput(unit);invalid=true;}
+   catch(error){if(error.code!=='INVALID_OUTPUT')throw error;unit.partialResult=verifiedTranslationItems(output,unitInput(job,unit,prepared),validateOutput).size>0;rejectSavedOutput(unit);invalid=true;}
   }
   if(invalid&&job.status==='completed')job.status='completed_with_warnings';return job;
  }
@@ -102,7 +102,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
  async function resultOf(job){
   job=await visibleJob(job);
   const snapshot=await snapshotOf(job),prepared=plan(snapshot,job.targetLang,job.modelConfigFingerprint),values=new Map(),states=new Map(),warnings=[];
-  for(const unit of job.units){for(const id of unit.itemIds)states.set(id,unit.status);if(unit.status==='completed'||unit.partialResult===true){const output=await outputOf(job,unit);for(const item of output.items){values.set(item.id,item);states.set(item.id,'completed');}}else for(const id of unit.itemIds)states.set(id,unit.status);if(unit.status==='failed')warnings.push({nodeId:unit.id,code:unit.errorCode,message:unit.error});}
+  for(const unit of job.units){for(const id of unit.itemIds)states.set(id,unit.status);if(unit.status==='completed'||unit.partialResult===true){const output=await outputOf(job,unit);for(const item of verifiedTranslationItems(output,unitInput(job,unit,prepared),validateOutput).values()){values.set(item.id,item);states.set(item.id,'completed');}}else for(const id of unit.itemIds)states.set(id,unit.status);if(unit.status==='failed')warnings.push({nodeId:unit.id,code:unit.errorCode,message:unit.error});}
   const translated=new Map();for(const item of prepared.texts.values()){const parts=item.partIds.map(id=>values.get(id)),failed=item.partIds.some(id=>states.get(id)==='failed');translated.set(item.text,{text:parts.every(Boolean)?parts.map(part=>part.isTargetLanguage?prepared.segments.get(part.id).text:part.translation).join(''):'',status:parts.every(Boolean)?parts.every(part=>part.isTargetLanguage)?'same':'translated':failed?'failed':'pending'});}
   return{job:summary(job),sourceFingerprint:job.sourceFingerprint,sourceSnapshot:copy(snapshot),translations:snapshot.fields.map(field=>({id:field.id,sourceText:field.text,...translated.get(field.text)})),warnings};
  }
@@ -131,13 +131,24 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
         // to a model, even if an older translation cache/attempt failed.
         if(job.source.kind==='session-display'&&job.targetLang==='en'&&verifiedEnglishProse(item.text)){const value={id:item.id,translation:item.text,isTargetLanguage:true,detectedLanguage:'en'};cached.set(item.id,validateOutput({items:[value]},{targetLang:job.targetLang,items:[item]}).items[0]);continue;}
         const value=await files.cache(prepared.segments.get(item.id).key);if(value){try{const validated=validateOutput({items:[{...value,id:item.id}]},{targetLang:job.targetLang,items:[item]});cached.set(item.id,validated.items[0]);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;}}}
-       const pending=input.items.filter(item=>!cached.has(item.id));
-       if(pending.length){if(!await scheduler.ready())throw Object.assign(new Error('interrupted'),{code:'INTERRUPTED'});if(work.config.configured===false||(work.config.authMode!=='none'&&!work.config.apiKey)||typeof client?.enrichBusinessReport!=='function')throw Object.assign(new Error('not configured'),{code:'NOT_CONFIGURED'});
-        const request={targetLang:job.targetLang,items:pending},generated=await scheduler.request(()=>abortable(()=>client.enrichBusinessReport({config:work.config,kind:'translation',input:request,signal:work.controller.signal,trace:{step:(node,data,operation)=>step(`${unit.id}-a${unit.attempts}-${node}`,unit.label+' · '+node,data,operation)}}),work.controller.signal),unit.attempts),validated=validatePartialReportResult('translation',generated,request);
-        for(const item of validated.items){try{const single=validateOutput({items:[item]},{...request,items:request.items.filter(i=>i.id===item.id)});cached.set(item.id,single.items[0]);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;}}
-       }
-       if(input.items.some(item=>!cached.has(item.id))){const partial={partial:true,items:input.items.filter(item=>cached.has(item.id)).map(item=>cached.get(item.id))};if(partial.items.length){outputs.set(job.id+'/'+unit.id,partial);unit.partialResult=true;unit.resultSha256=await files.saveResult(job.id,unit.id,partial);for(const item of partial.items)await files.putCache(prepared.segments.get(item.id).key,{translation:item.translation,isTargetLanguage:item.isTargetLanguage,detectedLanguage:item.detectedLanguage});}throw Object.assign(new Error('missing translation; valid items preserved'),{code:'INVALID_OUTPUT'});}
-       output=validateOutput({items:input.items.map(item=>cached.get(item.id))},input);return output;
+       const result=await completeTranslationItems({
+        input,accepted:cached,previousCode:job.source.kind==='report'?unit.history.at(-1)?.errorCode:null,
+        request:async(part,suffix)=>{
+         if(!await scheduler.ready())throw Object.assign(new Error('interrupted'),{code:'INTERRUPTED'});
+         if(work.config.configured===false||(work.config.authMode!=='none'&&!work.config.apiKey)||typeof client?.enrichBusinessReport!=='function')throw Object.assign(new Error('not configured'),{code:'NOT_CONFIGURED'});
+         return scheduler.request(()=>abortable(()=>client.enrichBusinessReport({
+          config:work.config,kind:'translation',input:part,signal:work.controller.signal,
+          trace:{step:(node,data,operation)=>step(`${unit.id}-a${unit.attempts}${suffix}-${node}`,unit.label+' · '+node,data,operation)}
+         }),work.controller.signal),unit.attempts);
+        },
+        validate:(item,source)=>validateOutput({items:[item]},{...input,items:[source]}).items[0],
+        checkpoint:async partial=>{
+         outputs.set(job.id+'/'+unit.id,partial);unit.partialResult=true;
+         unit.resultSha256=await files.saveResult(job.id,unit.id,partial);
+         for(const {id,...value} of partial.items)await files.putCache(prepared.segments.get(id).key,value);
+        }
+       });
+       output=validateOutput(result,input);return output;
       });}catch(cause){if(storageError(cause)){if(output)outputs.set(job.id+'/'+unit.id,output);work.stopped=true;throw cause;}error=cause;const code=failure(cause).errorCode;if(fatal.has(code))job.stopReason=code;}
      const durationMs=Math.max(0,Date.now()-started),problem=error?failure(error):null,info={attempt:unit.attempts,startedAt:unit.startedAt,completedAt:now(),durationMs,status:error?'failed':'completed',...(problem||{})};unit.durationMs+=durationMs;unit.history.push(info);
      if(!error){delete unit.partialResult;
@@ -150,7 +161,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
       break;
      }
      await files.saveAttempt(job.id,unit.id,unit.attempts,{...info,input:bounded(input,work.config.apiKey),output:bounded(error.traceOutput??null,work.config.apiKey)});
-     const retry=canDispatch()&&retryable.has(problem.errorCode)&&roundAttempt<maxAttempts;unit.status=!canDispatch()||problem.errorCode==='interrupted'||retry?'pending':'failed';Object.assign(unit,problem);await persist(job);
+     const retry=canDispatch()&&(retryable.has(problem.errorCode)||job.source.kind==='report'&&problem.errorCode==='output_truncated')&&roundAttempt<maxAttempts;unit.status=!canDispatch()||problem.errorCode==='interrupted'||retry?'pending':'failed';Object.assign(unit,problem);await persist(job);
      if(fatal.has(problem.errorCode)){job.stopReason=problem.errorCode;for(const node of job.units)if(node.status==='pending'){node.status='failed';Object.assign(node,problem);}await persist(job);break;}
      if(!retry)break;try{await delay(retryDelayMs*2**(roundAttempt-1),undefined,{signal:work.controller.signal});}catch{break;}
     }

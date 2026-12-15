@@ -1,3 +1,4 @@
+import {originalTranslationCell} from './delivery-translation-status.mjs';
 import {EC_ID_COLUMNS} from './ec-delivery-identity.mjs';
 import {evidenceAuditSheet} from './evidence-audit.mjs';
 import {resultProvenanceSheet} from './triage-export.mjs';
@@ -40,7 +41,7 @@ export function sceneReportLocale(snapshot,enrichment={},options={}){
   const columns=snapshot.sourceFormat==='business-export-23.v1'?t.columns.filter(c=>!/^historical(?::|Overall)/.test(c.field||'')):t.columns;
   const recordForSourceRow=number=>snapshot.records.find(record=>record.id===snapshot.original?.rows?.find(row=>row.sourceRow===number)?.recordId||record.sourceRow===number);
   const detailLabel=value=>EC_ID_COLUMNS.find(column=>column.zh===value)?.en||text(value);
-  const columnText=(value,column,record)=>{const field=column?.field;if(['translation','commentTranslation','replyTranslation'].includes(field)&&record){const original=field==='translation'?record.conversation:record.raw22?.[field==='commentTranslation'?8:9];return original?locale.native?locale.translation(original).text||'Original-text translation unavailable; see source.':locale.display(original):'';}return text(value);};
+  const columnText=(value,column,record)=>{const field=column?.field;if(['translation','commentTranslation','replyTranslation'].includes(field)&&record){const original=field==='translation'?record.conversation:record.raw22?.[field==='commentTranslation'?8:9];return originalTranslationCell(locale,original);}return text(value);};
   return input.map((sheet,index)=>{if(sheet.name==='字段说明')return{...sheet,name:'Field Guide',headers:sheet.headers.map(text),rows:sheet.rows.map(row=>{const id=Number(row[0])>sheet.sourceColumnCount?EC_ID_COLUMNS.find(column=>column.zh===row[1]):null;return[row[0],row[1],id?.en||text(row[1]),id?.noteEn||'Original source header, order and values are retained unchanged.'];})};if(sheet.name==='证据核验明细')return evidenceAuditSheet(snapshot,true);if(sheet.name==='判定来源与分流')return resultProvenanceSheet(snapshot,'en');
    if(sheet.name==='译文与置信度')return{...sheet,name:labels[sheet.name],headers:sheet.headers.map(text),rows:sheet.rows.map(row=>{const record=snapshot.records.find(r=>r.id===row[0]),source=row[1]==='conversation'?record?.conversation:record?.raw22?.[row[1]==='comment'?8:9],checked=locale.translation(source||'');return[row[0],row[1],checked.status,text(row[3]),text(row[4]),source?locale.native?checked.text||'Original-text translation unavailable; see source.':locale.display(source):'English translation unavailable'];})};
    const result={...sheet,name:labels[sheet.name]||sheet.name.replace(/^原始数据/,'Original data '),headers:sheet.headers.map(text)};

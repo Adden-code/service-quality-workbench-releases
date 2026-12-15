@@ -25,7 +25,7 @@ const note=(text,warning=false)=>`<p class="note${warning?' warning':''}">${e(te
 const rowsOf=record=>record.sourceRow??array(record.sourceRows).join(', ');
 const styles=reportStyles;
 function evidence(locale,source,label='Evidence',rawQuote=false,omitSame=false){
- const original=String(source??''),translation=!original.trim()?'[not applicable]':locale.display(original);
+ const original=String(source??''),translation=!original.trim()?'[not applicable]':locale.translation(original).text||'Translation needed · See original';
  return`<div class="evidence"><h4>${e(label)} — Original</h4><p class="original">${rawQuote?`<mark class="raw-quotation">${e(original)}</mark>`:e(original)}</p>${omitSame&&locale.translation(original).status==='same'?'':`<h4>English translation</h4><p class="translation"><span class="translation-label">Translation: </span>${e(translation)}</p>`}</div>`;
 }
 function overview(snapshot,locale){

@@ -34,8 +34,8 @@ const translated=(enrichment,record,key,targetLang)=>{
   if(targetLang==='en'&&['same','translated'].includes(entry?.status)&&!reusableEnglishBaseTranslation(raw,entry))return{status:'failed',text:'',label:'[Translation failed]'};
   if(entry?.status==='same')return{status:'same',text:targetLang==='en'?raw:'（同原文）',label:''};
   if(entry?.status==='translated'&&typeof entry.text==='string'&&entry.text.trim())return{status:'translated',text:entry.text,label:''};
-  if(entry?.status==='failed')return{status:'failed',text:'',label:'译文缺失（翻译失败）'};
-  return{status:'pending',text:'',label:'译文缺失（尚未完成）'};
+  if(entry?.status==='failed')return{status:'failed',text:'',label:'待补译 · 译文缺失（翻译失败）'};
+  return{status:'pending',text:'',label:'待补译 · 译文缺失（尚未完成）'};
 };
 const translationHtml=(enrichment,record,key,targetLang)=>{const value=translated(enrichment,record,key,targetLang);return value.text?`<p class="translation" data-translation-status="${value.status}"><span class="translation-label">译：</span>${e(value.text)}</p>`:`<p class="missing" data-translation-status="${value.status}"><span class="translation-label">译：</span>${e(value.label)}</p>`;};
 function translationWarnings(snapshot,enrichment,errorCases){
