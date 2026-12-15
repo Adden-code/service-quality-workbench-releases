@@ -17,10 +17,10 @@ test('explicit English ecommerce output adds identifiers alongside preserved sou
  const {snapshot,enrichment}=reportFixture(),before=JSON.stringify({snapshot,enrichment});
  const bytes=await buildBusinessDeliveryXlsx(snapshot,enrichment,{language:'en'}),tables=await readXlsx(bytes),main=tables['Inspection Details'];
  assert.ok(main,'English sheet names must be explicit export options');
- assert.equal(main[0].length,46);assert.deepEqual(main[0].slice(0,22),snapshot.headers22);assert.deepEqual(main[1].slice(0,22),snapshot.standards22);
+ assert.equal(main[0].length,47);assert.deepEqual(main[0].slice(0,22),snapshot.headers22);assert.deepEqual(main[1].slice(0,22),snapshot.standards22);
  for(const record of snapshot.records){const row=main.find(row=>row[XLSX_ROW_NUMBER]===record.sourceRow);assert.deepEqual(row.slice(0,22),record.raw22);}
  assert.equal(main[2][exportColumn(main,'AI initial — Response timeliness')],'Pass');assert.equal(main[3][exportColumn(main,'Overall result')],'Fail');assert.equal(main[3][exportColumn(main,'Failure reason summary')],'[Untranslated: English translation unavailable]');
- assert.ok(tables['Field Guide']);assert.equal(tables['Field Guide'].length,26);assert.ok(tables.Methodology);
+ assert.ok(tables['Field Guide']);assert.equal(tables['Field Guide'].length,27);assert.ok(tables.Methodology);
  const zip=await JSZip.loadAsync(bytes),xml=await zip.file('xl/worksheets/sheet1.xml').async('string');assert.deepEqual([...xml.matchAll(/<row r="(\d+)"/g)].map(m=>Number(m[1])),[1,2,3,4,7,9]);
  assert.equal(JSON.stringify({snapshot,enrichment}),before);
 });

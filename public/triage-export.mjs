@@ -1,4 +1,5 @@
 import {samplingDescription} from './rule-calibration-policy.mjs';
+import {ecOriginalConversationId} from './ec-delivery-identity.mjs';
 import {ruleExemption} from './rule-calibration-policy.mjs';
 import {normalizeReviewPolicy,getReviewRouting,deriveAIDecision} from './ai-triage.mjs';
 import {escapeHTML as e} from './ui.mjs';
@@ -34,10 +35,26 @@ export function triageMetrics(records){
 }
 export function pendingHumanResult(item,routing){return{...clone(item),verdict:'待判定',reason:routing?.processedUnknown?'审核工作已处理，结论仍无法判定；原判断与处理原因独立保留，不进入最终质量分母。':'本轮AI初判尚待人工核对，未形成最终结论。',source:'pending_human',...(Array.isArray(item.evidence)?{evidence:[]}:{} )};}
 export const resultSourceLabel=(source,language='zh')=>language==='en'?({ai_initial_effective:'AI initial effective (unconfirmed)',human_confirmed:'Human confirmed',human_changed:'Human modified',ai:'AI final',human:'Human confirmed',ai_final:'AI final',confirmed:'Human confirmed',pending_human:'Pending human',initial:'AI initial — not final performance data'})[source]||'Pending human':({ai_initial_effective:'AI初判生效（未确认）',human_confirmed:'人工确认',human_changed:'人工改判',ai:'AI终判',human:'人工确认',ai_final:'AI终判',confirmed:'人工确认',pending_human:'待人工',initial:'AI初判（非绩效最终）'})[source]||'待人工';
+// Preserve the conversation-level routing already frozen by the review UI.
+// In particular, one exempt rule does not make a sampled conversation final.
+export function ecResultSourceLabel(record,language='zh'){
+  const {routing}=record;
+  if(!routing){
+    // Legacy reports predate routing. Only an explicit current confirmation
+    // is recoverable. Never treat historical references as a current review.
+    if(record.confirmed?.some(item=>item.source==='confirmed'))return resultSourceLabel('confirmed',language);
+    return language==='en'?'Not recorded':'未记录';
+  }
+  if(routing.processedUnknown)return language==='en'?'Processed; still undetermined':'已处理，结论仍无法判定';
+  const source=routing.needsReview?'pending_human':routing.resultSource;
+  if(language==='zh'&&['ai','ai_final'].includes(source))return 'AI 终局';
+  return resultSourceLabel(source,language);
+}
 export function resultProvenanceSheet(snapshot,language='zh'){
   if(!hasReviewPolicy(snapshot))return null;const english=language==='en';
+  const ec=Array.isArray(snapshot.headers22)||snapshot.executionSnapshot?.configuration?.engine==='ecommerce';
   return{name:english?'Result provenance':'判定来源与分流',headers:english?['Conversation ID','Original ID','Final result source','Routing status','AI final','Pending human','Confidence','Confidence threshold','Calibration','Export scope','Return reason','Return time','Returned by','Return audit','Routing reasons','Frozen policy','AI decision','Processed; still undetermined','Processing reason','Processed by label','Processed at','Processing audit']:['会话ID','原会话ID','最终判定来源','分流状态','AI终判','待人工','置信度','置信度门槛','真实基准','导出口径','退回原因','退回时间','退回操作人','退回审计','分流原因','策略快照','AI分流记录','已处理仍无法判定','处理原因','处理操作人标签','处理时间','处理审计'],
-    rows:snapshot.records.map(record=>{const routing=record.routing,returned=routing?.returnAudit?.current;return[record.id,record.externalId||record.id,routing?.processedUnknown?(english?'Processed; still undetermined':'已处理，结论仍无法判定'):resultSourceLabel(routing?.resultSource,language),routing?.status||'NOT_RUN',Boolean(routing?.aiFinal),Boolean(routing?.needsReview),routing?.decision?.confidence??'',routing?.policy?.confidenceThreshold??snapshot.reviewPolicy.confidenceThreshold??'',snapshot.reviewPolicy.version===3?(english?'Trial: B6 qualification not required':'试用：不要求B6资格'):snapshot.reviewPolicy.version===2?(english?'Rule-level calibration; see frozen policy':'逐规则标定，详见策略快照'):(english?'unvalidated — not calibrated':'未标定（unvalidated）'),snapshot.resultScope==='initial'?resultSourceLabel('initial',language):english?'Final conclusions':'最终结论',returned?.reason||'',returned?.at||'',returned?.reviewer||'',JSON.stringify(routing?.returnAudit||{}),(routing?.reasons||[]).join('; '),JSON.stringify(routing?.policy||snapshot.reviewPolicy),JSON.stringify({...routing?.decision,...(routing?.exemptRuleIds?{effectiveExemptRuleIds:routing.exemptRuleIds,revocations:routing.ruleCalibrationRevocations}:{})}),Boolean(routing?.processedUnknown),routing?.resolutionAudit?.current?.reason||'',routing?.resolutionAudit?.current?.actor||'',routing?.resolutionAudit?.current?.at||'',JSON.stringify(routing?.resolutionAudit||{})];})};
+    rows:snapshot.records.map(record=>{const routing=record.routing,returned=routing?.returnAudit?.current;return[record.id,ec?ecOriginalConversationId(snapshot,record):record.externalId||record.id,ec?ecResultSourceLabel(record,language):routing?.processedUnknown?(english?'Processed; still undetermined':'已处理，结论仍无法判定'):resultSourceLabel(routing?.resultSource,language),routing?.status||'NOT_RUN',Boolean(routing?.aiFinal),Boolean(routing?.needsReview),routing?.decision?.confidence??'',routing?.policy?.confidenceThreshold??snapshot.reviewPolicy.confidenceThreshold??'',snapshot.reviewPolicy.version===3?(english?'Trial: B6 qualification not required':'试用：不要求B6资格'):snapshot.reviewPolicy.version===2?(english?'Rule-level calibration; see frozen policy':'逐规则标定，详见策略快照'):(english?'unvalidated — not calibrated':'未标定（unvalidated）'),snapshot.resultScope==='initial'?resultSourceLabel('initial',language):english?'Final conclusions':'最终结论',returned?.reason||'',returned?.at||'',returned?.reviewer||'',JSON.stringify(routing?.returnAudit||{}),(routing?.reasons||[]).join('; '),JSON.stringify(routing?.policy||snapshot.reviewPolicy),JSON.stringify({...routing?.decision,...(routing?.exemptRuleIds?{effectiveExemptRuleIds:routing.exemptRuleIds,revocations:routing.ruleCalibrationRevocations}:{})}),Boolean(routing?.processedUnknown),routing?.resolutionAudit?.current?.reason||'',routing?.resolutionAudit?.current?.actor||'',routing?.resolutionAudit?.current?.at||'',JSON.stringify(routing?.resolutionAudit||{})];})};
 }
 export function triageReportNotice(snapshot,language='zh'){
   const raw=rawReportNotices(snapshot,language),rawNotice=raw.length?`<aside class="notice raw-quality-boundary">${raw.map(text=>`<p>${e(text)}</p>`).join('')}</aside>`:'';

@@ -39,6 +39,9 @@ for(const format of ['system','legacy22'])for(const configured of [false,true])f
  const rows=main.slice(2);assert.equal(rows.length,snapshot.records.length);
  for(const row of rows){const sourceRow=Number(row[sourceIndex]),record=snapshot.records.find(record=>record.sourceRow===sourceRow),session=state.sessions.find(session=>session.id===record.id);assert.equal(row[taskIndex],snapshot.taskId);assert.match(row[taskIndex],/^TASK-IMPORT-/);assert.equal(row[originalIndex],session.externalId);assert.match(row[originalIndex],/^EC-/);assert.notEqual(row[originalIndex],session.id);assert.deepEqual(row.slice(0,format==='system'?headers.length:22),format==='system'?record.systemSource.values:configured?headers.slice(0,22).map(header=>record.raw22[snapshot.headers22.indexOf(header)]):record.raw22);}
  const guide=tables[language==='en'?'Field Guide':'字段说明'];assert.ok(guide);
+ assert.equal(header.at(-1),language==='en'?'Result source':'结果来源');
+ const provenance=tables[language==='en'?'Result provenance':'判定来源与分流'];
+ for(const row of rows)assert.equal(row.at(-1),provenance.find(entry=>entry[1]===row[originalIndex])?.[2]);
  for(const [label,index,alias] of [['质检任务ID',taskIndex,'Inspection task ID'],['原会话ID',originalIndex,'Original conversation ID']]){const item=guide.find(row=>row[1]===label);assert.equal(item[0],String(index+1));assert.equal(item[2],alias);}
  if(twoRows){const audit=tables[language==='en'?'Full audit trail':'完整审计附页'];assert.deepEqual(audit[0].slice(0,2),language==='en'?['Session ID','Source session ID']:['会话ID','原会话ID']);for(const row of rows)assert.ok(audit.slice(1).some(item=>item[1]===row[originalIndex]));const html=buildBusinessReportHtml(snapshot,{}, {language});for(const row of rows)assert.ok(html.includes(row[originalIndex]));}
  else{const map=tables[language==='en'?'Source Column Map':'源列映射'];const extension=map.find(row=>row[2]==='SYN extension');assert.equal(extension[1],String(header.indexOf('SYN extension')+1));}
@@ -62,7 +65,7 @@ test('configured English translation bindings follow the frozen visible columns 
 });
 
 test('configured consultation exports keep their original identity layout',async()=>{
- const {snapshot,enrichment}=sceneReportFixture('conversation',2),tables=await readXlsx(await buildSceneDeliveryXlsx(snapshot,enrichment,{language:'en'}));assert.equal(tables['Inspection details'][1].includes('Inspection task ID'),false);
+ const {snapshot,enrichment}=sceneReportFixture('conversation',2),tables=await readXlsx(await buildSceneDeliveryXlsx(snapshot,enrichment,{language:'en'}));assert.equal(tables['Inspection details'][1].includes('Inspection task ID'),false);assert.equal(tables['Inspection details'][1].includes('Result source'),false);
 });
 
 test('native bilingual exports preserve source fields named like added identifiers and translate trailing status cells',async()=>{

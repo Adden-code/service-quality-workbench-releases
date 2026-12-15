@@ -1,4 +1,5 @@
 import {ecIdentityHeaders,ecIdentityValues,ecIdentityStandards,ecIdentityGuide} from './ec-delivery-identity.mjs';
+import {appendEcResultSource} from './ec-result-source.mjs';
 import {reportOriginalAuditSheet} from './report-original-audit.mjs';
 import {hasReportClusterPolicy,reportClusterTextParts} from './report-issue-clusters.mjs';
 import {appendEvidenceSheets} from './evidence-audit.mjs';
@@ -115,5 +116,6 @@ export async function buildEnglishDeliveryXlsx(snapshot,enrichment={},options={}
  const provenance=resultProvenanceSheet(snapshot,'en');if(provenance)sheets.push(provenance);
  const used=new Set(sheets.map(sheet=>sheet.name));
  for(const extra of array(snapshot.original?.additionalSheets))sheets.push({name:safeSheetName(`Original_${extra.sheetName}`,used),headers:[...extra.headers],rows:[...extra.rows].sort((a,b)=>a.sourceRow-b.sourceRow).map(row=>Array.from({length:extra.headers.length},(_,index)=>row.values[index]??'')),rowNumbers:[...extra.rows].sort((a,b)=>a.sourceRow-b.sourceRow).map(row=>row.sourceRow)});
- return workbook(excelEnglishSheets(appendEvidenceSheets(sheets,snapshot,true)));
+ const output=appendEvidenceSheets(sheets,snapshot,true);
+ return workbook(excelEnglishSheets(consultation?output:appendEcResultSource(output,snapshot,'en')));
 }

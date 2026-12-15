@@ -1,4 +1,5 @@
 import {ecIdentityHeaders,ecIdentityValues,ecIdentityStandards,ecIdentityGuide} from './ec-delivery-identity.mjs';
+import {appendEcResultSource} from './ec-result-source.mjs';
 import {ecReportMetadataSummary,ecReportMetadataAuditRows,createEcInspectionPeriod} from './ec-report-metadata.mjs';
 import {systemDeliveryView} from './ecommerce-system-delivery.mjs';
 import {appendEvidenceSheets} from './evidence-audit.mjs';
@@ -173,5 +174,5 @@ export async function buildBusinessDeliveryXlsx(snapshot,enrichment={},options={
   }
   sheets[1].rows.push(...ecReportMetadataAuditRows(snapshot),['翻译失败文本（去重）',failedTexts.size],['未完成翻译文本（去重）',pendingTexts.size],['缺少译文的记录数',affected.size]);
   const provenance=resultProvenanceSheet(snapshot);if(provenance)sheets.push(provenance);
-  return workbook(excelSafeSheets(appendEvidenceSheets(sheets,snapshot)));
+  return workbook(excelSafeSheets(appendEcResultSource(appendEvidenceSheets(sheets,snapshot),snapshot)));
 }
