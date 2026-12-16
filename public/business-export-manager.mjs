@@ -2,7 +2,7 @@ import {createBusinessDeliverySnapshot,buildBusinessDeliveryXlsx} from './busine
 import {buildEcDetailsXlsx} from './ec-details-export.mjs';
 import {buildQualityDataXlsx,qualityTasks} from './ai-quality-export.mjs';
 export {buildEcDetailsXlsx,buildQualityDataXlsx};
-import {nativeReportLanguage} from './native-report-locale.mjs';
+import {needsReportTranslation} from './report-language-choice.mjs';
 import {buildBusinessReportHtml} from './business-report.mjs';
 import {sceneReportSizeWarning} from './scene-report-audit.mjs';
 import {businessExportView,businessTasks,businessTranslationSummary} from './business-export-view.mjs';
@@ -33,6 +33,14 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
   let active=false,disposed=false,epoch=0,timer=null,nodeVersion=0,hydratedKey='',defaultedLanguage=false,lastLocale=getLocale();
   const controllers=new Set(),pendingIds=new Map(),derivedIds=new Map(),authorizedDerivedBases=new Set(),translationRecoveries=new Set(),rejectedDerivedIds=new Set();
   let model=emptyModel();
+  const retries=new Set();
+  function retryFinished(job){
+    if(!job||!terminal(job.status)||!retries.delete(job.id))return;
+    model.notice=job.status==='completed'
+      ?message('补译已完成，请重新生成并下载报告以查看补齐的译文。','Missing items have been retried. Generate and download the report again to see the translations.')
+      :message('仍有内容待补译。可查看原文，或再次点击「重试缺失项」。','Some translations are still missing. Review the original or click “Retry missing items” again.');
+    notify(model.notice);
+  }
   const render=()=>{if(!disposed)onRender();};
   function selection(){
     const state=getState(),ui=getUI(),tasks=businessTasks(state);
@@ -41,8 +49,8 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     if(!['zh','en'].includes(ui.businessReportLanguage)){ui.businessReportLanguage=getLocale();defaultedLanguage=true;lastLocale=getLocale();}
     else if(defaultedLanguage&&getLocale()!==lastLocale){ui.businessReportLanguage=getLocale();ui.businessTargetLang=ui.businessReportLanguage;lastLocale=getLocale();}
     if(!['zh','en'].includes(ui.businessTargetLang))ui.businessTargetLang=ui.businessReportLanguage;
-    const allowed=tasks.find(t=>t.id===ui.businessTaskId)?.executionSnapshot?.runtime.values.outputLanguages;if(allowed?.length){if(!allowed.includes(ui.businessTargetLang))ui.businessTargetLang=allowed[0];if(!allowed.includes(ui.businessReportLanguage))ui.businessReportLanguage=allowed[0];}
-    const nativeLanguage=nativeReportLanguage(tasks.find(t=>t.id===ui.businessTaskId));if(nativeLanguage){ui.businessTargetLang=nativeLanguage;ui.businessReportLanguage=nativeLanguage;}
+
+
     if(![CUSTOMER_ONLY,CONVERSATION_UNVERIFIED].includes(ui.businessRoleEvidenceMode)||!isConsultationTask(state,tasks.find(task=>task.id===ui.businessTaskId)))ui.businessRoleEvidenceMode=CUSTOMER_ONLY;
     const rawTask=tasks.find(task=>task.id===ui.businessTaskId)?.inputMode==='raw-transcript-v1';
     if(!validBusinessConcurrency(ui.businessConcurrency))ui.businessConcurrency=readBusinessConcurrencyPreference(concurrencyStorage);
@@ -79,26 +87,26 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     catch(error){if(aborted(error))throw error;return{ok:false,status:error.status||503,json:async()=>({error:error.message||'Translation request failed.'})};}
   }});
   function resetTranslation(){model.translationJob=null;model.translationResult=null;model.translationKey='';model.translationError='';model.translationBusy=false;model.translationTriedKey='';model.translationNotGenerated=false;}
-  const translationContext=result=>canonical({baseJobId:result.job?.id||model.job?.id,snapshotFingerprint:result.job?.snapshotFingerprint||model.job?.snapshotFingerprint,updatedAt:result.job?.updatedAt,fields:collectReportTranslationFields(result.snapshot,result.enrichment)});
+  const translationContext=result=>canonical({reportLanguage:selection().reportLanguage,baseJobId:result.job?.id||model.job?.id,snapshotFingerprint:result.job?.snapshotFingerprint||model.job?.snapshotFingerprint,updatedAt:result.job?.updatedAt,fields:collectReportTranslationFields(result.snapshot,result.enrichment,selection().reportLanguage)});
   function translationResultMatches(result,job){
-    const frozen=result?.sourceSnapshot,report=frozen?.data?.report,fields=collectReportTranslationFields(model.result.snapshot,model.result.enrichment);
-    return result?.job?.id===job.id&&result.job.targetLang==='en'&&frozen?.source?.kind==='report'&&frozen.source.jobId===model.job.id&&canonical(frozen.fields)===canonical(fields)&&(!report?.jobId||report.jobId===model.job.id)&&(!report?.snapshotFingerprint||!model.job.snapshotFingerprint||report.snapshotFingerprint===model.job.snapshotFingerprint);
+    const frozen=result?.sourceSnapshot,report=frozen?.data?.report,fields=collectReportTranslationFields(model.result.snapshot,model.result.enrichment,selection().reportLanguage);
+    return result?.job?.id===job.id&&result.job.targetLang===selection().reportLanguage&&frozen?.source?.kind==='report'&&frozen.source.jobId===model.job.id&&canonical(frozen.fields)===canonical(fields)&&(!report?.jobId||report.jobId===model.job.id)&&(!report?.snapshotFingerprint||!model.job.snapshotFingerprint||report.snapshotFingerprint===model.job.snapshotFingerprint);
   }
   async function adoptTranslation(job,version,options,key,preloadedResult){
     if(!current(version,options)||model.translationKey!==key)return;
-    if(!job||job.source?.kind!=='report'||job.source.jobId!==model.job?.id||job.targetLang!=='en'){model.translationJob=null;model.translationResult=null;derivedIds.set(key,`report-en-${makeId().slice(7)}`);throw new Error('Report translation job does not match the current frozen base report.');}
+    if(!job||job.source?.kind!=='report'||job.source.jobId!==model.job?.id||job.targetLang!==options.reportLanguage){model.translationJob=null;model.translationResult=null;derivedIds.set(key,`report-${options.reportLanguage}-${makeId().slice(7)}`);throw new Error('Report translation job does not match the current frozen base report.');}
     if(olderThan(job,model.translationJob))return;
     const old=model.translationJob;model.translationJob=job;
     if(job.resultAvailable!==false&&(!model.translationResult||old?.updatedAt!==job.updatedAt||old?.status!==job.status)){
       const result=preloadedResult||await translations.result(job.id);if(!current(version,options)||model.translationKey!==key||model.translationJob?.id!==job.id)return;
-      if(!translationResultMatches(result,job)){rejectedDerivedIds.add(job.id);model.translationJob=null;model.translationResult=null;derivedIds.set(key,`report-en-${makeId().slice(7)}`);throw new Error('Report translation source has changed. Generate a new derived English view.');}
+      if(!translationResultMatches(result,job)){rejectedDerivedIds.add(job.id);model.translationJob=null;model.translationResult=null;derivedIds.set(key,`report-${options.reportLanguage}-${makeId().slice(7)}`);throw new Error('Report translation source has changed. Generate a new translated report.');}
       model.translationResult=result;model.translationJob=result.job||job;
     }
-    model.translationError='';model.translationNotGenerated=false;render();
+    model.translationError='';model.translationNotGenerated=false;retryFinished(model.translationJob);render();
   }
-  async function ensureTranslation(version,options,{force=false,refresh=false,allowCreate=authorizedDerivedBases.has(model.job?.id)||model.job?.options?.reportLanguage==='en'}={}){
-    if(nativeReportLanguage(model.result?.snapshot))return;
-    if(options.reportLanguage!=='en'||!model.result||!terminal(model.job?.status))return;
+  async function ensureTranslation(version,options,{force=false,refresh=false,allowCreate=authorizedDerivedBases.has(model.job?.id)||model.job?.options?.reportLanguage===options.reportLanguage}={}){
+    if(!needsReportTranslation(model,options.reportLanguage))return;
+    if(!model.result||!terminal(model.job?.status))return;
     const key=translationContext(model.result);
     if(model.translationKey!==key){resetTranslation();model.translationKey=key;}
     if(model.translationBusy||model.translationError&&!force)return;
@@ -107,40 +115,40 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     const restore=async(job,result)=>{
       await adoptTranslation(job,version,options,key,result);
       if(!current(version,options)||model.translationKey!==key)return;
-      const saved=model.translationJob,recoverable=saved?.status==='paused'&&saved.stopReason==='interrupted'||saved?.status==='completed_with_warnings'&&!['user_paused','configuration_changed','storage_error'].includes(saved.stopReason);
+      const saved=model.translationJob,recoverable=saved?.status==='paused'&&saved.stopReason==='interrupted';
       if(recoverable&&!translationRecoveries.has(saved.id)){
         translationRecoveries.add(saved.id);
-        const answer=await translations.action(saved.id,saved.status==='paused'?'resume':'retry');
+        const answer=await translations.action(saved.id,'resume');
         if(current(version,options))await adoptTranslation(answer.job,version,options,key);
       }
     };
     try{
       if(model.translationJob){const answer=await translations.get(model.translationJob.id);if(current(version,options))await restore(answer.job);return;}
-      let id=derivedIds.get(key)||`report-en-${shortHash(key)}`;derivedIds.set(key,id);let answer;
+      let id=derivedIds.get(key)||`report-${options.reportLanguage}-${shortHash(key)}`;derivedIds.set(key,id);let answer;
       try{answer=await translations.get(id);}
       catch(error){
         if(!current(version,options))return;if(error.status!==404)throw error;
           if(typeof translations.list==='function'){
             const saved=await translations.list({kind:'report',jobId:model.job.id}).catch(error=>{if(error.status===404)return{jobs:[]};throw error;});if(!current(version,options))return;
             for(const candidate of saved.jobs||[]){
-              if(rejectedDerivedIds.has(candidate.id)||candidate.targetLang!=='en'||candidate.source?.kind!=='report'||candidate.source.jobId!==model.job.id||candidate.resultAvailable===false)continue;
+              if(rejectedDerivedIds.has(candidate.id)||candidate.targetLang!==options.reportLanguage||candidate.source?.kind!=='report'||candidate.source.jobId!==model.job.id||candidate.resultAvailable===false)continue;
               const result=await translations.result(candidate.id);if(!current(version,options))return;
               if(translationResultMatches(result,candidate)){derivedIds.set(key,candidate.id);await restore(candidate,result);return;}
             }
           }
         if(!allowCreate){model.translationNotGenerated=true;return;}
         model.translationTriedKey=key;
-        try{answer=await translations.create({jobId:id,source:{kind:'report',jobId:model.job.id},targetLang:'en',concurrency:options.concurrency});}
+        try{answer=await translations.create({jobId:id,source:{kind:'report',jobId:model.job.id},targetLang:options.reportLanguage,concurrency:options.concurrency});}
         catch(createError){
           if(!current(version,options))return;
           // A definite config/source conflict cannot be overwritten. A fresh ID
           // creates a new derived view while preserving the older translation job.
-          if(createError.status===409){id=`report-en-${makeId().slice(7)}`;derivedIds.set(key,id);answer=await translations.create({jobId:id,source:{kind:'report',jobId:model.job.id},targetLang:'en',concurrency:options.concurrency});}
+          if(createError.status===409){id=`report-${options.reportLanguage}-${makeId().slice(7)}`;derivedIds.set(key,id);answer=await translations.create({jobId:id,source:{kind:'report',jobId:model.job.id},targetLang:options.reportLanguage,concurrency:options.concurrency});}
           else{try{answer=await translations.get(id);}catch{throw createError;}}
         }
       }
       if(current(version,options)){await restore(answer.job);authorizedDerivedBases.delete(model.job.id);}
-    }catch(error){if(current(version,options)&&model.translationKey===key&&!aborted(error)){model.translationError=error.message||'English report translation could not be completed.';render();}}
+    }catch(error){if(current(version,options)&&model.translationKey===key&&!aborted(error)){model.translationError=error.message||'Report translation could not be completed.';render();}}
     finally{if(current(version,options)&&model.translationKey===key){model.translationBusy=false;render();}}
   }
   function markStale(snapshot){
@@ -171,7 +179,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     if(model.job?.id!==job.id){model.result=null;model.nodeDetail=null;model.stale=false;resetTranslation();}
     model.job=job;model.error='';rememberJob(job);pendingIds.delete(keyOf(options));render();
     if(result&&job.resultAvailable!==false&&(!model.result||terminal(job.status)&&model.result.job?.updatedAt!==job.updatedAt))await loadResult(job,version,options);
-    if(current(version,options))await ensureTranslation(version,options,{refresh:true});
+    if(current(version,options)){await ensureTranslation(version,options,{refresh:true});retryFinished(model.job);}
     if(current(version,options))render();
   }
   async function hydrate({restore=true}={}){
@@ -222,7 +230,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
         try{
           const saved=await request(`/api/report-jobs/${encodeURIComponent(previousId)}`);
           if(!current(version,options))return;
-          if(options.reportLanguage==='en')authorizedDerivedBases.add(saved.job.id);
+          authorizedDerivedBases.add(saved.job.id);
           await adopt(saved.job,version,options);if(current(version,options)){model.notice=message('已找回上次保存的后台生成任务。','Recovered the saved background report job.');notify(model.notice);}return;
         }catch(error){if(!current(version,options)||aborted(error))return;if(error.status!==404)throw error;}
       }
@@ -237,7 +245,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
         catch{throw new Error(message('生成请求的响应未确认，已保留请求标识。再次点击生成会使用同一标识核对，避免重复创建。','The generation response is unconfirmed. The request ID is retained; generating again checks this ID to avoid duplicate jobs.'));}
       }
       if(!current(version,options))return;
-      if(options.reportLanguage==='en')authorizedDerivedBases.add(answer.job.id);
+      authorizedDerivedBases.add(answer.job.id);
       await adopt(answer.job,version,options);
       if(!current(version,options))return;
       const reused=answer.reused===true||answer.job?.reused===true;
@@ -246,8 +254,8 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     }catch(error){if(current(version,options)&&!aborted(error)){model.error=errorMessage(error,'生成请求未完成。','The generation request could not be completed.');notify(model.error,true);}}
     finally{if(current(version,options)){model.busy=false;render();schedule();}}
   }
-  async function generateEnglish(){
-    const options=selection();if(options.reportLanguage!=='en'||!model.job||!terminal(model.job.status)){notify(message('请先完成基础报告并选择英文报告语言。','Complete the base report and select English report language first.'),true);return;}
+  async function generateTranslatedView(){
+    const options=selection();if(!model.job||!terminal(model.job.status)){notify(message('请先完成基础报告。','Complete the base report first.'),true);return;}
     if(model.busy||model.translationBusy)return;
     authorizedDerivedBases.add(model.job.id);invalidate();const version=epoch;model.busy=true;render();
     try{await ensureTranslation(version,options,{force:true,allowCreate:true});}
@@ -255,19 +263,19 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
   }
   async function control(action,stage){
     if(!model.job||model.busy)return;
-    const reportStage=stage==='report'||stage!=='base'&&selection().reportLanguage==='en'&&terminal(model.job.status)&&(!!model.translationJob||!!model.translationError);
+    const reportStage=stage==='report'||stage!=='base'&&needsReportTranslation(model,selection().reportLanguage)&&terminal(model.job.status)&&(!!model.translationJob||!!model.translationError);
     if(reportStage){
       const options=selection();invalidate();const version=epoch;model.busy=true;model.error='';render();
       try{
         if(!model.translationJob){authorizedDerivedBases.add(model.job.id);await ensureTranslation(version,options,{force:true,allowCreate:true});}
-        else{const key=model.translationKey,answer=await translations.action(model.translationJob.id,action);if(current(version,options))await adoptTranslation(answer.job,version,options,key);}
-      }catch(error){if(current(version,options)&&!aborted(error))model.translationError=error.message||'English report translation status could not be updated.';}
+        else{const key=model.translationKey,answer=await translations.action(model.translationJob.id,action);if(action==='retry')retries.add(answer.job.id);if(current(version,options))await adoptTranslation(answer.job,version,options,key);}
+      }catch(error){if(current(version,options)&&!aborted(error))model.translationError=error.message||'Report translation status could not be updated.';}
       finally{if(current(version,options)){model.busy=false;render();schedule();}}return;
     }
     const options=selection(),id=model.job.id;invalidate();const version=epoch;model.busy=true;model.error='';render();
-    if(action!=='pause'&&options.reportLanguage==='en')authorizedDerivedBases.add(id);
+    if(action!=='pause')authorizedDerivedBases.add(id);
     if(action==='retry')resetTranslation();
-    try{const answer=await request(`/api/report-jobs/${encodeURIComponent(id)}/${action}`,{method:'POST',body:{}});if(current(version,options)){await adopt(answer.job,version,options);notify(action==='pause'?message('已请求暂停，正在执行的节点会保存结果。','Pause requested. Running nodes will save their results.'):action==='retry'?message('已请求重试缺失项。','Retry requested for missing items.'):message('已继续后台生成。','Background generation resumed.'));}}
+    try{const answer=await request(`/api/report-jobs/${encodeURIComponent(id)}/${action}`,{method:'POST',body:{}});if(current(version,options)){if(action==='retry')retries.add(answer.job.id);await adopt(answer.job,version,options);if(action!=='retry'||retries.has(answer.job.id))notify(action==='pause'?message('已请求暂停，正在执行的节点会保存结果。','Pause requested. Running nodes will save their results.'):action==='retry'?message('已请求重试缺失项。','Retry requested for missing items.'):message('已继续后台生成。','Background generation resumed.'));}}
     catch(error){if(current(version,options)&&!aborted(error)){model.error=errorMessage(error,'更新交付任务状态失败。','Could not update report job status.');notify(model.error,true);}}
     finally{if(current(version,options)){model.busy=false;render();schedule();}}
   }
@@ -302,7 +310,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
     try{
       const result=await loadResult(job,version,options);if(!result||!current(version,options))return;
       await ensureTranslation(version,options,{allowCreate:false});if(!current(version,options))return;
-      const {snapshot,enrichment={}}=result,latestJob=result.job||job,prefix=options.reportLanguage==='en'?`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI-initial':'human-combined'}_English`:`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI初判':'人工综合'}_${snapshot.targetLang==='en'?'英文':'中文'}`;
+      const {snapshot,enrichment={}}=result,latestJob=result.job||job,prefix=options.reportLanguage==='en'?`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI-initial':'human-combined'}_English`:`${fileName(snapshot.taskName)}_${snapshot.conclusionMode==='ai'?'AI初判':'人工综合'}_中文`;
       const consultation=snapshot.deliveryType==='consultation-v1';
       const reportOptions={language:options.reportLanguage,translations:model.translationResult?.translations||[],translationJob:model.translationJob||undefined,job:latestJob,environment:options.reportLanguage==='en'?'Local standalone workbench':'本机独立工作台'};
       if(kind==='audit'&&(consultation||getUI().businessAuditTaskId!==snapshot.taskId))return;
@@ -335,7 +343,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       if(action==='business-generate')await generate();
       else if(action==='business-job-mount')await mountJob(button?.dataset?.jobId);
       else if(action==='business-history-refresh'){if(!model.busy&&!model.downloading){invalidate();authorizedDerivedBases.clear();await hydrate({restore:false});}}
-      else if(action==='business-generate-english')await generateEnglish();
+      else if(action==='business-generate-english')await generateTranslatedView();
       else if(action==='business-pause')await control('pause',button?.dataset?.stage);
       else if(action==='business-resume')await control('resume',button?.dataset?.stage);
       else if(action==='business-retry')await control('retry',button?.dataset?.stage);
@@ -368,7 +376,7 @@ export function createBusinessExportManager({api,getState,getUI,onRender=()=>{},
       if(key==='businessConclusionMode'&&!['ai','combined'].includes(value)||['businessTargetLang','businessReportLanguage'].includes(key)&&!['zh','en'].includes(value))return false;
       if(getUI()[key]===value)return true;
       getUI().businessAuditTaskId='';
-      getUI()[key]=value;getUI().businessJobId='';if(key==='businessTaskId')getUI().businessRoleEvidenceMode=CUSTOMER_ONLY;if(key==='businessReportLanguage'){defaultedLanguage=false;getUI().businessTargetLang=value;}invalidate();authorizedDerivedBases.clear();resetCurrent(getUI().businessTaskId);hydratedKey=keyOf(selection());render();if(active)void hydrate({restore:key==='businessTaskId'});return true;
+      getUI()[key]=value;getUI().businessJobId='';if(key==='businessTaskId')getUI().businessRoleEvidenceMode=CUSTOMER_ONLY;if(key==='businessReportLanguage')defaultedLanguage=false;invalidate();authorizedDerivedBases.clear();resetCurrent(getUI().businessTaskId);hydratedKey=keyOf(selection());render();if(active)void hydrate({restore:key==='businessTaskId'});return true;
     },
     close(){if(disposed)return;active=false;disposed=true;invalidate();},
   };

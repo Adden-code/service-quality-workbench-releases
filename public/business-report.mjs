@@ -1,3 +1,5 @@
+import {withTranslationGuide,businessProse} from './report-business-copy.mjs';
+import {createReportLocale as deliveryLocale} from './report-locale.mjs';
 import {excellentCaseReferenceHtml} from './excellent-case-library-report.mjs';
 import {hasRatingLinkedEcClassification,renderEcReportDistribution} from './ec-report-distribution.mjs';
 import {hasReportClusterPolicy,reportIssueHierarchyHtml} from './report-issue-clusters.mjs';
@@ -55,14 +57,15 @@ function basisHtml(snapshot){
 }
 function caseText(record,enrichment,targetLang){
   const target=langLabel(targetLang);
-  const field=(key,label,raw)=>`<div><h4>${label}原文</h4><p>${e(raw||'原文为空')}</p>${translated(enrichment,record,key,targetLang).status==='same'?'':`<h4>${label}翻译（${target}）</h4>${translationHtml(enrichment,record,key,targetLang)}`}</div>`;
+  const field=(key,label,raw)=>`<div><h4>${label}原文</h4><p>${e(raw?.trim()?raw:'N/A')}</p>${translated(enrichment,record,key,targetLang).status==='same'?'':`<h4>${label}翻译（${target}）</h4>${translationHtml(enrichment,record,key,targetLang)}`}</div>`;
   return `<div class="case-text">${field('comment','用户评价',record.raw22?.[8])}${field('reply','坐席回复',record.raw22?.[9])}</div>`;
 }
-function errorCasesHtml(snapshot,enrichment,cases){
+function errorCasesHtml(snapshot,enrichment,cases,options){
+  const locale=deliveryLocale(snapshot,enrichment,options);
   if(!cases.length)return note('当前口径暂无最终不通过记录。待判定和未回复不据此视为质量通过。');
   return `${cases.length<10?note(`当前可用${cases.length}条错误案例，少于10条，按实际记录展示。`):''}${cases.map((record,index)=>{
     const failed=failures(record);
-    return `<article class="case error-case"><div class="case-head"><span class="case-index">${String(index+1).padStart(2,'0')}</span><div><h3>原表行 ${e(record.sourceRow)} · ${e(record.evaluationType||'未归类')}</h3><div class="tags">${failed.map(item=>`<span class="failure-badge">${e(item.label||BUSINESS_RULES.find(rule=>rule.id===ruleId(item))?.label||ruleId(item))}<span class="badge-verdict">不通过</span></span>`).join('')}</div><p class="case-meta">评价类型：${e(record.evaluationType||'未归类')}${record.product?` · 产品：${e(record.product)}`:''} · 原表行：${e(record.sourceRow)}</p></div></div>${caseText(record,enrichment,snapshot.targetLang)}<h4>逐维度问题点评</h4>${caseFindingsHtml(failed.map(item=>({dimension:item.label||ruleId(item),...(item.category?{category:item.category}:{}),reason:formatBusinessReason(item.reason||'未提供逐项理由',{record,ruleId:ruleId(item)}),...(values(item.evidence).length?{evidence:values(item.evidence).join('、')}:{})})))}${record.summary?`<p class="summary">${e(record.summary)}</p>`:''}${record.timeFacts?note(`本地时效：${durationLabel(record.timeFacts.elapsedMs)}；阈值${record.timeFacts.thresholdHours??'未取得'}小时。`):''}<h4>人工问题点描述（${langLabel(snapshot.targetLang)}）</h4>${translationHtml(enrichment,record,'humanIssue',snapshot.targetLang)}<h4>改进方向</h4>${failed.map(item=>directionHtml(item.label||ruleId(item),BUSINESS_RULES.find(rule=>rule.id===ruleId(item))?.improvement||'按冻结标准核对原文，补齐依据后由人工复核。')).join('')}</article>`;
+    return `<article class="case error-case"><div class="case-head"><span class="case-index">${String(index+1).padStart(2,'0')}</span><div><h3>原表行 ${e(record.sourceRow)} · ${e(record.evaluationType||'未归类')}</h3><div class="tags">${failed.map(item=>`<span class="failure-badge">${e(item.label||BUSINESS_RULES.find(rule=>rule.id===ruleId(item))?.label||ruleId(item))}<span class="badge-verdict">不通过</span></span>`).join('')}</div><p class="case-meta">评价类型：${e(record.evaluationType||'未归类')}${record.product?` · 产品：${e(record.product)}`:''} · 原表行：${e(record.sourceRow)}</p></div></div>${caseText(record,enrichment,snapshot.targetLang)}<h4>逐维度问题点评</h4>${caseFindingsHtml(failed.map(item=>({dimension:item.label||ruleId(item),...(item.category?{category:item.category}:{}),reason:businessProse(formatBusinessReason(locale.reason(item.reason)||'未提供逐项理由',{record,ruleId:ruleId(item)})),...(values(item.evidence).length?{evidence:values(item.evidence).join('、')}:{})})))}${record.summary?`<p class="summary">${e(businessProse(locale.reason(record.summary)))}</p>`:''}${record.timeFacts?note(`本地时效：${durationLabel(record.timeFacts.elapsedMs)}；阈值${record.timeFacts.thresholdHours??'未取得'}小时。`):''}<h4>人工问题点描述（${langLabel(snapshot.targetLang)}）</h4>${translationHtml(enrichment,record,'humanIssue',snapshot.targetLang)}<h4>改进方向</h4>${failed.map(item=>directionHtml(item.label||ruleId(item),BUSINESS_RULES.find(rule=>rule.id===ruleId(item))?.improvement||'按冻结标准核对原文，补齐依据后由人工复核。')).join('')}</article>`;
   }).join('')}`;
 }
 function excellentCasesHtml(snapshot,enrichment){
@@ -110,6 +113,10 @@ function vocHtml(snapshot,enrichment){
 const styles=reportStyles;
 
 export function buildBusinessReportHtml(snapshot,enrichment={},options={}){
+ const html=renderBusinessReport(snapshot,enrichment,options);
+ return withTranslationGuide(html,html.includes('<html lang="en"'));
+}
+function renderBusinessReport(snapshot,enrichment,options){
  snapshot=systemDeliveryView(snapshot);
  if(configuredDelivery(snapshot))return buildSceneReportHtml(snapshot,enrichment,options);
   if(snapshot?.deliveryType==='consultation-v1')return buildConsultationReportHtml(snapshot,enrichment,options);
@@ -123,7 +130,7 @@ export function buildBusinessReportHtml(snapshot,enrichment={},options={}){
   const typeDistribution=hasRatingLinkedEcClassification(snapshot)?renderEcReportDistribution({snapshot}):textTable(['评价类型','条数','占比'],values(metrics.typeDistribution).map(row=>[row.label||row.type,row.count,rate(row.percentage)]));
   const ruleStats=values(metrics.ruleStats);
   const rules=table(['分组','符合','不符合','通过率（已确定适用项）'],ruleStats.map(row=>[row.label,number(row.final?.passed),number(row.final?.failed),rate(row.final?.passRate)]));
-  const cases=`${note('错误案例最多展示10条,优秀案例最多展示5条,其余内容请在质检明细中查看。')}<h3>错误案例</h3>${errorCasesHtml(snapshot,enrichment,errorCases)}<h3>优秀案例 TOP5</h3>${excellentCasesHtml(snapshot,enrichment)}`;
+  const cases=`${note('错误案例最多展示10条,优秀案例最多展示5条,其余内容请在质检明细中查看。')}<h3>错误案例</h3>${errorCasesHtml(snapshot,enrichment,errorCases,options)}<h3>优秀案例 TOP5</h3>${excellentCasesHtml(snapshot,enrichment)}`;
   const statusNotice=unfinished?`<aside class="notice">交付分析尚未完成（${e(job.status==='paused'?'已暂停':'生成中')}）。本文件是当前已保存结果，未完成或缺失内容均明确标记。</aside>`:'';
   const translationNotice=(warnings.failed||warnings.pending)?`<aside class="notice">翻译缺失：${warnings.failed}段失败，${warnings.pending}段尚未完成，涉及${warnings.affected}条记录。缺失译文不以“（同原文）”替代，不阻塞本文件导出。</aside>`:'';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>电商评价管理质检报告 · ${e(snapshot.taskName)}</title><style>${styles}</style></head><body><main class="report"><header><div class="report-banner"><div class="eyebrow">MSS QUALITY WORKBENCH · BUSINESS DELIVERY</div><h1>电商评价管理质检报告</h1><p>${e(snapshot.taskName)}</p>${metadataHtml([['数据来源',snapshot.source?.name||'未提供'],['抽检周期',ecReportSamplingPeriod(snapshot)||'未提供；不以生成时间替代']],[['区域',list(snapshot.ecReportMetadata?basis.reportRegions:[...values(basis.regionGroups),...values(basis.regions)])],['样本量 / 生成日期',`${number(metrics.total)} 条 · ${snapshot.createdAt}`],['翻译语种',target]])}</div></header>${statusNotice}${translationNotice}${section('quality-overview',1,'质检数据概况',overview)}${section('evaluation-types',2,'评价类型分布',typeDistribution)}${section('check-results',3,'五大检核项通过情况',rules)}${section('typical-cases',4,'典型案例',cases)}${section('issue-clusters',5,'不合格原因聚类与改进建议',issuesHtml(snapshot,enrichment))}${section('voice-of-customer',6,'用户评价声量聚类',vocHtml(snapshot,enrichment))}</main></body></html>`;

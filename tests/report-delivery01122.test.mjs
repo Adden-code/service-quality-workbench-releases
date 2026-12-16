@@ -56,7 +56,7 @@ test('missing, failed and stale English translations show English status and pre
 test('report cases show one merged reply quotation, covered rules and references, while audit quotes remain intact',()=>{
  const {snapshot,enrichment}=sceneReportFixture('ecommerce',1),record=snapshot.records[0],audit=snapshot.sceneAudit[0];record.raw22[9]='abcdefghijk';
  for(const [index,value]of ['abcdef','cde','efghij'].entries()){record.final[index].verdict='不符合';audit.ai[index].evidenceQuotes=[{turnId:2,quote:value}];}
- const before=structuredClone(snapshot),html=buildSceneReportHtml(snapshot,enrichment);assert.match(html,/引文 1 · 回复：abcdefghij/);assert.match(html,/覆盖规则：/);assert.equal((html.match(/回复：abcdefghij/g)||[]).length,1);assert.match(html,/引文 1 \(回复\)/);assert.deepEqual(snapshot,before);
+ const before=structuredClone(snapshot),html=buildSceneReportHtml(snapshot,enrichment);assert.match(html,/引文 1 · 回复：abcdefghij/);assert.match(html,/覆盖规则：/);assert.match(html,/回复：abcdefghijk/);assert.equal((html.match(/引文 1 · 回复：abcdefghij/g)||[]).length,1);assert.match(html,/引文 1 \(回复\)/);assert.deepEqual(snapshot,before);
 });
 test('AI-final report definition explains zero without equating pending work with human confirmation',()=>{
  const snapshot={reviewPolicy:{enabled:false,confidenceThreshold:.9},records:[{routing:{aiFinal:false,needsReview:true}},{routing:{aiFinal:false,resultSource:'human'}}]};

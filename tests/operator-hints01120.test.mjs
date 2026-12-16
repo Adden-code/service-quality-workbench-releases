@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {frozenLanguageHint,reportLanguageControl} from '../public/report-export-view.mjs';
-test('frozen language restriction explains the disabled English option; legacy/all-language tasks remain unchanged',()=>{
- const view=reportLanguageControl('zh',false,['zh']);assert.match(view,/title="本任务冻结的输出语种不含英文/);assert.match(view,/<option value="en" disabled>/);
- assert.match(reportLanguageControl('zh',true,['zh']),/Select English when creating a new batch/);assert.equal(frozenLanguageHint(['zh','en']),'');assert.equal(frozenLanguageHint(undefined),'');
+import {reportLanguageControl} from '../public/report-export-view.mjs';
+test('both languages remain available even on single-language tasks',()=>{
+ for(const english of [true,false])for(const allow of [['zh'],['en'],undefined]){
+  const view=reportLanguageControl('zh',english,allow);
+  assert.match(view,/value="zh" selected/);assert.match(view,/value="en"/);
+  assert.doesNotMatch(view,/disabled|新建批次|new batch/);
+ }
 });

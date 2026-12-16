@@ -23,28 +23,32 @@ function csvRows(text){
  if(quoted)fail('CSV 引号未闭合。 / An opening CSV quote is not closed.');
  row.push(value);if(row.some(v=>v.trim()))rows.push(row);return rows;
 }
-export function parseExcellentCases(content,fileName){
+export function parseExcellentCases(content,fileName,{language,languageConfirmed=false}={}){
+ if(language!==undefined&&!['zh','en'].includes(language)||typeof languageConfirmed!=='boolean')fail('请选择中文或英文。 / Choose Chinese or English.');
  if(typeof content!=='string'||Buffer.byteLength(content)>MAX_EXCELLENT_UPLOAD_BYTES)fail('文件须为不超过 1 MB 的 UTF-8 CSV/JSON。 / Use a UTF-8 CSV/JSON file up to 1 MB.',413);
  if(typeof fileName!=='string'||!fileName.trim()||fileName.length>200||/[\x00-\x1f\\/]/.test(fileName))fail('文件名无效。 / Invalid file name.');
  const text=content.replace(/^\uFEFF/,''),ext=path.extname(fileName).toLowerCase();let rows;
  if(ext==='.json'){try{rows=JSON.parse(text);}catch{fail('JSON 格式无效。 / Invalid JSON.');}}
  else if(ext==='.csv'){
   const parsed=csvRows(text),headers=parsed.shift()?.map(v=>v.trim());
-  if(!headers||headers.length!==EXCELLENT_CASE_FIELDS.length||new Set(headers).size!==headers.length||headers.some(v=>!EXCELLENT_CASE_FIELDS.includes(v)))fail('CSV 表头须为 title,category,comment,reply,language。 / CSV headers must be title,category,comment,reply,language.');
+  if(!headers||headers.length!==EXCELLENT_CASE_FIELDS.length&&!(language&&headers.length===4&&!headers.includes('language'))||new Set(headers).size!==headers.length||headers.some(v=>!EXCELLENT_CASE_FIELDS.includes(v)))fail('CSV 表头须为 title,category,comment,reply,language。 / CSV headers must be title,category,comment,reply,language.');
   rows=parsed.map((row,index)=>{if(row.length!==headers.length)fail(`CSV 第 ${index+2} 行列数无效。 / Invalid column count on CSV row ${index+2}.`);return Object.fromEntries(headers.map((key,i)=>[key,row[i]]));});
  }else fail('仅支持 CSV 或 JSON 文件。 / Only CSV or JSON files are supported.');
  if(!Array.isArray(rows)||rows.length<1||rows.length>500)fail('每次上传须包含 1–500 条案例。 / Each upload must contain 1–500 cases.');
  return rows.map((row,index)=>{
   if(!row||Array.isArray(row)||typeof row!=='object'||Object.keys(row).some(key=>!EXCELLENT_CASE_FIELDS.includes(key)))fail(`第 ${index+1} 条案例字段无效。 / Invalid fields in case ${index+1}.`);
-  const clean={};for(const key of EXCELLENT_CASE_FIELDS){const value=row[key];if(typeof value!=='string'||!value.trim()||value.length>fieldLimits[key]||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value))fail(`第 ${index+1} 条案例的 ${key} 为空或超长。 / Case ${index+1}: ${key} is empty, invalid or too long.`);clean[key]=value.trim();}
+  const clean={};for(const key of EXCELLENT_CASE_FIELDS){const value=key==='language'&&language?language:row[key];if(typeof value!=='string'||!value.trim()||value.length>fieldLimits[key]||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value))fail(`第 ${index+1} 条案例的 ${key} 为空或超长。 / Case ${index+1}: ${key} is empty, invalid or too long.`);clean[key]=value.trim();}
   if(!['zh','en'].includes(clean.language))fail(`第 ${index+1} 条案例 language 仅支持 zh/en。 / Case ${index+1}: language must be zh or en.`);
   // Prevent a wrongly labelled Chinese source from leaking into an English report.
-  if(clean.language==='en'&&EXCELLENT_CASE_FIELDS.some(key=>key!=='language'&&/\p{Script=Han}/u.test(clean[key])))fail(`第 ${index+1} 条标记为 en 的案例含中文；请提供英文内容或改为 zh。 / English case ${index+1} contains Chinese text; provide English content or label it zh.`);
+  if(!languageConfirmed&&clean.language==='en'&&EXCELLENT_CASE_FIELDS.some(key=>key!=='language'&&/\p{Script=Han}/u.test(clean[key])))fail(`第 ${index+1} 条标记为 en 的案例含中文；请提供英文内容或改为 zh。 / English case ${index+1} contains Chinese text; provide English content or label it zh.`);
   return clean;
  });
 }
-const revisionOf=uploads=>sha(canonical(uploads.map(({id,sourceSha256})=>({id,sourceSha256}))));
-function entriesOf(upload){return parseExcellentCases(upload.content,upload.fileName).map((row,i)=>({...row,id:`${upload.id}-${i+1}`,sourceRow:i+1,uploadId:upload.id,sourceSha256:upload.sourceSha256,uploader:upload.uploader,uploadedAt:upload.uploadedAt,fileName:upload.fileName}));}
+// Keep the hash of old uploads stable. Bind new language choices to the
+// library revision without rewriting the uploaded bytes or their digest.
+const languageOptions=({language,languageConfirmed})=>({...language?{language}:{},...languageConfirmed?{languageConfirmed:true}:{}});
+const revisionOf=uploads=>sha(canonical(uploads.map(row=>({id:row.id,sourceSha256:row.sourceSha256,...languageOptions(row)}))));
+function entriesOf(upload){return parseExcellentCases(upload.content,upload.fileName,upload).map((row,i)=>({...row,id:`${upload.id}-${i+1}`,sourceRow:i+1,uploadId:upload.id,sourceSha256:upload.sourceSha256,uploader:upload.uploader,uploadedAt:upload.uploadedAt,fileName:upload.fileName}));}
 function validateDocument(document){
  if(document?.schemaVersion!==1||!Array.isArray(document.uploads)||document.uploads.length>5000||document.revision!==revisionOf(document.uploads))invalidStorage();
  const ids=new Set(),hashes=new Set();let count=0;
@@ -71,11 +75,11 @@ export async function createExcellentCaseLibrary({dataDir}={}){
   read(){return serial(()=>excellentCaseLibraryView(document));},
   upload(input){return serial(async()=>{
    if(closing)fail('服务正在关闭。 / Service is closing.',503);
-   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['fileName','content','uploader'].includes(key))||typeof input.uploader!=='string'||!input.uploader.trim()||input.uploader.length>100||/[\x00-\x1f\x7f]/.test(input.uploader))fail('请填写上传人（不超过100字）。 / Enter an uploader name (up to 100 characters).');
-   const rows=parseExcellentCases(input.content,input.fileName),sourceSha256=sha(input.content),existing=document.uploads.find(row=>row.sourceSha256===sourceSha256);
+   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['fileName','content','uploader','language','languageConfirmed'].includes(key))||typeof input.uploader!=='string'||!input.uploader.trim()||input.uploader.length>100||/[\x00-\x1f\x7f]/.test(input.uploader))fail('请填写上传人（不超过100字）。 / Enter an uploader name (up to 100 characters).');
+   const rows=parseExcellentCases(input.content,input.fileName,input),sourceSha256=sha(input.content),existing=document.uploads.find(row=>row.sourceSha256===sourceSha256);
    if(existing)return{...excellentCaseLibraryView(document),reused:true,uploadId:existing.id,added:0};
    if(document.uploads.reduce((n,row)=>n+entriesOf(row).length,0)+rows.length>MAX_CASES)fail('案例库最多保存 5000 条。 / The library supports up to 5000 cases.',413);
-   const upload={id:randomBytes(16).toString('hex'),fileName:input.fileName,content:input.content,sourceSha256,uploader:input.uploader.trim(),uploadedAt:new Date().toISOString()},uploads=[...document.uploads,upload],next={schemaVersion:1,revision:revisionOf(uploads),uploads},bytes=JSON.stringify(next);
+   const upload={id:randomBytes(16).toString('hex'),fileName:input.fileName,content:input.content,sourceSha256,...languageOptions(input),uploader:input.uploader.trim(),uploadedAt:new Date().toISOString()},uploads=[...document.uploads,upload],next={schemaVersion:1,revision:revisionOf(uploads),uploads},bytes=JSON.stringify(next);
    if(Buffer.byteLength(bytes)>MAX_DOCUMENT_BYTES)fail('案例库已达到 24 MB 上限。 / The library has reached its 24 MB limit.',413);
    await fs.mkdir(directory,{recursive:true});await plain(directory,true);await plain(file);const temporary=path.join(directory,`.library-${randomBytes(8).toString('hex')}.tmp`);let handle;
    try{handle=await fs.open(temporary,'wx',0o600);await handle.writeFile(bytes);await handle.sync();await handle.close();handle=null;await fs.rename(temporary,file);}finally{await handle?.close();await fs.unlink(temporary).catch(error=>{if(error.code!=='ENOENT')throw error;});}

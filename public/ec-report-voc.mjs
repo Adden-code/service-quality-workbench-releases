@@ -47,7 +47,7 @@ export function renderEcReportVoc({snapshot,enrichment={},T=value=>value,L=(zh,e
  const summary=ecReportVocSummary(snapshot,enrichment),{counts}=summary,language=L('zh','en');
  const note=(value,cls='')=>`<p class="note ${cls}">${escape(value)}</p>`;
  const sourceId=item=>source(item.record.externalId||array(snapshot.sceneAudit).find(a=>a.id===item.id)?.externalId||item.id);
- const translated=item=>{const value=translation(item.original,item.record);return ['same','translated'].includes(value?.status)&&text(value.text).trim()?value.text:L('译文尚未取得；请核对原文。','Translation unavailable; review the original.');};
+ const translated=item=>{const value=enrichment.translations?.[item.record.id]?.comment??translation(item.original,item.record);if(value?.status==='same')return item.original;return ['same','translated'].includes(value?.status)&&text(value.text).trim()?value.text:L('译文尚未取得；请核对原文。','Translation unavailable; review the original.');};
  const positiveTitle=L('用户正向声音','Positive customer feedback'),negativeTitle=L('用户负向声音','Negative customer feedback');
  let html=note(L('按有效反馈的正负向声音统计。','Counts cover positive and negative valid feedback.'));
  html+=table([L('声音分组','Feedback group'),L('条数','Records'),L('占有效声音比例','Share of valid feedback')],[[positiveTitle,counts.positive,counts.valid?`${(counts.positive/counts.valid*100).toFixed(1)}%`:'—'],[negativeTitle,counts.negative,counts.valid?`${(counts.negative/counts.valid*100).toFixed(1)}%`:'—']]);

@@ -637,7 +637,7 @@ document.addEventListener('click',async event=>{
     if(['cleaning-finish','ec-conversion-run'].includes(action)&&importDraftManager.eligible(dialog))await importDraftManager.save(dialog);
     if(await cleaningManager.action(action,button))return;
     if(await contentTranslations.handleAction(action,button))return;
-    if(action==='business-case-library'){await openExcellentCaseLibrary({token:()=>workspace.token,language:getLocale(),onSaved:()=>businessExportManager.caseLibrarySaved()});return;}
+    if(action==='business-case-library'){await openExcellentCaseLibrary({token:()=>workspace.token,language:getLocale(),reportLanguage:ui.businessReportLanguage||getLocale(),onSaved:()=>businessExportManager.caseLibrarySaved()});return;}
     if(await businessExportManager.handleAction(action,button))return;
     if(handleTaskReportAction(action,action.startsWith('completion-')?ui.reviewTaskId:id,{ui,navigate:go,state}))return;
     if(await workflowManager.handleAction(action,button))return;
@@ -713,7 +713,18 @@ document.addEventListener('click',async event=>{
       render();document.querySelector(`[data-inline-rule="${rule}"] [data-verdict="${button.dataset.verdict||s.aiResults.find(r=>r.ruleId===rule)?.verdict}"]`)?.focus();
     }
     else if(action==='ec-inline-next-attention'){const rows=[...document.querySelectorAll('[data-needs-attention="true"]')];if(rows.length){const at=rows.findIndex(r=>r.dataset.inlineRule===ui.ecAttentionCursor);const next=rows[(at+1)%rows.length];ui.ecAttentionCursor=next.dataset.inlineRule;next.focus();}}
-    else if(action==='ec-inline-edit'){document.querySelector(`[data-inline-rule="${button.dataset.rule}"] button`)?.focus();}
+    else if(action==='ec-inline-edit'){
+      const s=current(),rule=button.dataset.rule,card=button.closest('[data-inline-rule]');
+      const editor=card?.querySelector('.ec-reason-editor'),field=editor?.querySelector('[data-inline-reason]');
+      if(!s||!field||field.disabled)return;
+      if(editor.hidden){
+        field.value=inlineDrafts(state,s,ui.ecInlineDrafts?.[s.id]||{}).find(d=>d.ruleId===rule)?.reason||'';
+        editor.hidden=false;
+        const prompt=card.querySelector('.ec-edit-reason');if(prompt)prompt.hidden=true;
+        const preview=card.querySelector('.ai-reason-preview');if(preview)preview.hidden=true;
+      }
+      field.focus();
+    }
     else if(action==='ec-inline-save'||action==='ec-inline-confirm'){
       const sessionId=ui.selectedId,edits=structuredClone(ui.ecInlineDrafts?.[sessionId]||{}),at=reviewNow(),confirm=action==='ec-inline-confirm';
       if(confirm&&button.dataset.reviewSession!==sessionId)throw new Error('当前会话已切换，未提交五项。请核对当前会话后重新确认。');

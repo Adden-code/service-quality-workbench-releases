@@ -44,7 +44,7 @@ function evidenceLabel(entries,english){
 function translation(record,key,enrichment,locale){
  const raw=record.raw22[key==='comment'?8:9],entry=enrichment.translations?.[record.id]?.[key];
  if(!raw?.trim())return '';
- if(locale.language==='en'&&!locale.native)return originalTranslationCell(locale,raw);
+ if(!entry&&locale.language==='en'&&!locale.native&&enrichment.targetLang!=='zh')return originalTranslationCell(locale,raw);
  if(entry?.status==='same')return locale.language==='en'?'(Same as original)':'（同原文）';
  return entry?.status==='translated'&&entry.text?.trim()?entry.text:missingTranslation(raw,locale.language);
 }
@@ -53,7 +53,7 @@ function detailRow(snapshot,r,audit,evidence,locale,enrichment){
  const notes=[],original=[],results=deliveryResults(r,'combined');
  const explain=(i,text)=>{
   if(!text)return '';
-  const value=en&&!locale.native?locale.translation(text)?.text||text:text;
+  const value=locale.reason(text);
   return EC_FIELDS[i][en?2:1]+(en?': ':'：')+value;
  };
  const pairs=results.map((result,i)=>{

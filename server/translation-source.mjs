@@ -1,3 +1,4 @@
+import {needsReportTranslation} from '../public/report-language-choice.mjs';
 import {createHash} from 'node:crypto';
 import {getTaskBasis} from '../public/task-basis.mjs';
 import {findScenario} from '../public/scenarios.mjs';
@@ -55,7 +56,7 @@ function validateFields(fields){
  if(Buffer.byteLength(JSON.stringify(fields))>48*1024*1024)throw new TranslationJobError('翻译来源文本超出支持范围。',413);
  return structuredClone(fields);
 }
-export async function freezeTranslationSource({source,store,reportJobs,collectReportFields,adminDrafts}){
+export async function freezeTranslationSource({source,store,reportJobs,collectReportFields,adminDrafts,targetLang}){
  source=translationSource(source);let data,fields,sourceRevision=null;
  if(source.kind==='rule-preparation'){
   if(!adminDrafts?.get)throw new TranslationJobError('规则起草来源服务不可用。',503);
@@ -64,10 +65,10 @@ export async function freezeTranslationSource({source,store,reportJobs,collectRe
  }else if(source.kind==='report'){
   if(!reportJobs?.getResult)throw new TranslationJobError('交付来源服务不可用。',503);
   const saved=await reportJobs.getResult(source.jobId);
-  if(saved.snapshot?.executionSnapshot?.languageExecution)throw new TranslationJobError('Native report prose is generated in the frozen task language; display translation is not applicable.',409);
+  if(saved.snapshot?.executionSnapshot?.languageExecution&&(!targetLang||!needsReportTranslation({result:saved},targetLang)))throw new TranslationJobError('Native report prose is generated in the frozen task language; display translation is not applicable.',409);
   if(!['completed','completed_with_warnings'].includes(saved.job?.status))throw new TranslationJobError('请先完成基础交付任务，再翻译报告内容。',409);
   const collector=collectReportFields||(await import('../public/report-locale.mjs')).collectReportTranslationFields;
-  fields=validateFields(collector(saved.snapshot,saved.enrichment));
+  fields=validateFields(collector(saved.snapshot,saved.enrichment,targetLang));
   data={report:{jobId:source.jobId,...pick(saved.job,['snapshotFingerprint','sourceRevision']),...pick(saved.snapshot,['taskId','deliveryType','conclusionMode','targetLang'])}};sourceRevision=saved.job.sourceRevision??null;
  }else{
   const doc=await store.read();sourceRevision=doc.revision??null;

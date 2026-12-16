@@ -38,6 +38,6 @@ export function nativeTaskFromDelivery(snapshot){
 }
 export function assertNativeDeliveryLanguage(task,{targetLang,reportLanguage}={}){
  const language=task?.executionSnapshot?.languageExecution?.contentLanguage;if(!language)return;
- if(targetLang!==undefined&&targetLang!==language||reportLanguage!==undefined&&reportLanguage!==language)languageError('NATIVE_LANGUAGE_LOCKED','Report and workbook language must match this task’s frozen native language.');
+ if([targetLang,reportLanguage].some(value=>value!==undefined&&!['zh','en'].includes(value)))languageError('INVALID_OUTPUT_LANGUAGE','Select Chinese or English for export.');
  return language;
 }

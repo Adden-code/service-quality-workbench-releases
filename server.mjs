@@ -25,7 +25,7 @@ import {createAiService} from './server/ai-service.mjs';
 import {createWorkflowTraceStore} from './server/workflow-traces.mjs';
 import {createSpringAiFetch} from './server/spring-ai-bridge.mjs';
 import {createReportJobs} from './server/report-jobs.mjs';
-import {createExcellentCaseLibrary} from './server/excellent-case-library.mjs';
+import {createExcellentCaseLibrary,parseExcellentCases} from './server/excellent-case-library.mjs';
 import {createTranslationJobs} from './server/translation-jobs.mjs';
 import {createAdminDraftStore} from './server/admin-draft-store.mjs';
 import {findScenario,isSceneKey} from './public/scenarios.mjs';
@@ -339,10 +339,17 @@ export async function createWorkbenchServer({dataDir=process.env.DEMO_DATA_DIR||
           if(req.headers.origin!==undefined&&req.headers.origin!==origin)throw new WorkspaceError('案例库仅允许当前页面读取。 / Library access requires the current page.',403);
           const provided=req.headers['x-workspace-token'];if(typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)||!timingSafeEqual(Buffer.from(provided),Buffer.from(token)))throw new WorkspaceError('工作区令牌无效，请刷新页面。 / Invalid workspace token; refresh the page.',403);
           const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new WorkspaceError('Invalid library page.');
-          const library=await excellentCaseLibrary.read();await json(res,200,{schemaVersion:1,revision:library.revision,total:library.cases.length,offset,cases:library.cases.slice().reverse().slice(offset,offset+50)});return;
+          const library=await excellentCaseLibrary.read(),cases=library.cases.slice().reverse().sort((a,b)=>a.language.localeCompare(b.language));
+          const counts={zh:0,en:0};for(const item of cases)counts[item.language]++;
+          await json(res,200,{schemaVersion:1,revision:library.revision,total:cases.length,counts,offset,cases:cases.slice(offset,offset+50)});return;
         }
         if(req.method!=='POST')throw new WorkspaceError('Method not allowed',405);
-        requireMutation('application/json');const result=await excellentCaseLibrary.upload(await parseJson(8*1024*1024));await json(res,200,{revision:result.revision,total:result.cases.length,reused:result.reused,uploadId:result.uploadId,added:result.added});return;
+        requireMutation('application/json');const input=await parseJson(8*1024*1024);
+        if(input?.preview===true){
+          const cases=parseExcellentCases(input.content,input.fileName,{language:input.language,languageConfirmed:true});
+          await json(res,200,{cases});return;
+        }
+        const result=await excellentCaseLibrary.upload(input);await json(res,200,{revision:result.revision,total:result.cases.length,reused:result.reused,uploadId:result.uploadId,added:result.added});return;
       }
       if(pathname==='/api/report-jobs'||pathname.startsWith('/api/report-jobs/')){
         if(req.method==='GET'){

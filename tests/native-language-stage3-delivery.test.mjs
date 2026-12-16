@@ -24,13 +24,16 @@ for(const language of ['zh','en'])test(`Stage3 ${language} confirmed native resu
  assert.equal(result.job.status,'completed',JSON.stringify(result.job.nodes));assert.equal(result.job.nativeLanguage,language);assert.equal(result.enrichment.analysisComplete,true);assert.equal(JSON.stringify(f.state),before);
  const analysis=f.requests.filter(r=>JSON.parse(r.messages[1].content).contract==='native-report-v1');assert.ok(analysis.length>=2);for(const r of analysis){assert.equal(JSON.parse(r.messages[1].content).contentLanguage,language);if(language==='en')assert.doesNotMatch(r.messages[0].content,/\p{Script=Han}/u);}
  assert.ok(f.requests.some(r=>JSON.parse(r.messages[1].content).kind==='translation'));assert.equal(result.enrichment.translations['SYNTHETIC-0'].conversation.status,'translated');
- const html=buildBusinessReportHtml(result.snapshot,result.enrichment,{language:language==='en'?'zh':'en',job:result.job});assert.match(html,new RegExp(`<html lang="${language==='en'?'en':'zh-CN'}"`));assert.doesNotMatch(html,/Translation missing|Translation pending|\[Untranslated:/);
+ const html=buildBusinessReportHtml(result.snapshot,result.enrichment,{language,job:result.job});assert.match(html,new RegExp(`<html lang="${language==='en'?'en':'zh-CN'}"`));assert.doesNotMatch(html,/Translation missing|Translation pending|\[Untranslated:/);
  await fs.writeFile(path.join(scratch,`native-${language}.html`),html);await fs.writeFile(path.join(scratch,`native-${language}-result.json`),JSON.stringify(result,null,2));
  const reason=language==='en'?'The agent does not address the specific customer request.':'坐席未回应用户提出的具体问题。';assert.ok(html.includes(reason));
- const tables=await readXlsx(await buildBusinessDeliveryXlsx(result.snapshot,result.enrichment,{language:language==='en'?'zh':'en'})),all=JSON.stringify(tables);assert.ok(all.includes(reason));assert.ok(all.includes('هل توجد نسخة زرقاء؟'));assert.ok(all.includes(language==='en'?'The customer asks about a blue version.':'用户询问蓝色版本是否存在'));assert.doesNotMatch(all,/\[Translation missing\]|\[Untranslated:/);
- assert.equal(combinedReportProgress({job:result.job,result},'en').percent,100);assert.equal(combinedReportStatus({job:result.job,result},'en'),'completed');
+ const tables=await readXlsx(await buildBusinessDeliveryXlsx(result.snapshot,result.enrichment,{language})),all=JSON.stringify(tables);assert.ok(all.includes(reason));assert.ok(all.includes('هل توجد نسخة زرقاء؟'));assert.ok(all.includes(language==='en'?'The customer asks about a blue version.':'用户询问蓝色版本是否存在'));assert.doesNotMatch(all,/\[Translation missing\]|\[Untranslated:/);
+ assert.equal(combinedReportProgress({job:result.job,result},language).percent,100);assert.equal(combinedReportStatus({job:result.job,result},language),'completed');
  const count=f.requests.length;await f.reopen();assert.deepEqual(await f.service.getResult(result.job.id),result);assert.equal(f.requests.length,count);const duplicate=await f.service.create({jobId:'duplicate-native',taskId:f.task.id});assert.equal(duplicate.reused,true);assert.equal(duplicate.id,result.job.id);
- await assert.rejects(f.service.create({jobId:'wrong-lang',taskId:f.task.id,targetLang:language==='en'?'zh':'en'}),{code:'NATIVE_LANGUAGE_LOCKED'});
+ const other=language==='en'?'zh':'en';
+ const cross=await f.service.create({jobId:'cross-lang',taskId:f.task.id,targetLang:other,reportLanguage:other});
+ assert.equal(cross.options.targetLang,other);assert.equal(cross.nativeLanguage,language);
+ await f.service.waitForIdle();assert.equal(JSON.stringify(f.state),before);
 });
 
 test('native partial highlights preserve rejected IDs and valid score coercion across restart',async t=>{

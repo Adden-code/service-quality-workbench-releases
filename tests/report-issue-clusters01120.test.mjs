@@ -62,7 +62,7 @@ test('01120 unmarked old and unknown-version snapshots use legacy rendering and 
 
 test('01120 v2 hierarchy renders real membership, safely escapes labels and preserves legacy EC report sections',()=>{
  const {snapshot:s,enrichment}=reportFixture();s.reportClusterPolicy=REPORT_CLUSTER_POLICY;enrichment.issueClusters=[cluster('拼写错误',['case-bad']),cluster('单词拼写错误',['case-bad'],'EC-TEXT',{summary:'<script>unsafe</script>'})];const before=JSON.stringify({s,enrichment}),html=buildBusinessReportHtml(s,enrichment);
- assert.match(html,/data-cluster-policy="issue-clusters-v2-0.11.20"/);assert.equal((html.match(/data-cluster-secondary=/g)||[]).length,1);assert.match(html,/成员记录（原表行号 \/ 会话ID）：4/);assert.match(html,/仅供参考/);assert.match(html,/&lt;script&gt;unsafe/);assert.doesNotMatch(html,/<script>unsafe/);assert.equal((html.match(/<section class="report-section"/g)||[]).length,6);assert.equal(JSON.stringify({s,enrichment}),before);
+ assert.match(html,/data-cluster-policy="grouped"/);assert.equal((html.match(/data-cluster-secondary=/g)||[]).length,1);assert.match(html,/成员记录（原表行号 \/ 会话ID）：4/);assert.match(html,/仅供参考/);assert.match(html,/&lt;script&gt;unsafe/);assert.doesNotMatch(html,/<script>unsafe/);assert.equal((html.match(/<section class="report-section"/g)||[]).length,6);assert.equal(JSON.stringify({s,enrichment}),before);
  const english=buildBusinessReportHtml(s,enrichment,{language:'en'});assert.match(english,/Model-assisted clusters are for reference/);assert.match(english,/Source rows \/ IDs: 4/);assert.match(english,/Text quality/);
 });
 
@@ -87,7 +87,7 @@ test('01120 merged English causes and Top3 translate each original summary/actio
    const translations=fields.filter(field=>!field.text.includes('；')).map(field=>({id:field.id,sourceText:field.text,status:'translated',text:translated.get(field.text)||`English ${field.id}`}));
    const html=(configured?buildSceneReportHtml:buildBusinessReportHtml)(s,enrichment,{language:'en',translations}),hierarchy=html.slice(html.indexOf('<div class="issue-hierarchy"'),html.indexOf('</div>',html.indexOf('<div class="issue-hierarchy"')));
    for(const value of translated.values())assert.ok(hierarchy.includes(value),`Missing translated original: ${value} (${configured}/${assembled})`);
-   assert.doesNotMatch(hierarchy,/\[Translation (?:missing|failed|pending)\]/);assert.match(hierarchy,/Original labels and merge audit/);assert.match(hierarchy,/Source rows \/ IDs:/);assert.equal(JSON.stringify({s,enrichment}),before);
+   assert.doesNotMatch(hierarchy,/\[Translation (?:missing|failed|pending)\]/);assert.doesNotMatch(hierarchy,/Original labels and merge audit|curated_same_rule_synonym/);assert.match(hierarchy,/Source rows \/ IDs:/);assert.equal(JSON.stringify({s,enrichment}),before);
    if(!configured&&assembled){const sheets=await readXlsx(await buildBusinessDeliveryXlsx(s,enrichment,{language:'en',translations})),clusterRows=Object.values(sheets).flatMap(rows=>rows).filter(row=>row[0]==='Issue cluster');for(const value of translated.values())assert.ok(clusterRows.some(row=>String(row[3]).includes(value)),`Missing Excel translated original: ${value}`);}
   }
  }

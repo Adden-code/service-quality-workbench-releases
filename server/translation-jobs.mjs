@@ -200,7 +200,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
   create(input){return serial(async()=>{
    if(closing)throw new TranslationJobError('服务正在关闭，无法创建翻译任务。',503);
    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['jobId','source','targetLang','concurrency'].includes(key))||(input.concurrency!==undefined&&!validJobConcurrency(input.concurrency))||!['zh','en'].includes(input.targetLang))throw new TranslationJobError('翻译任务参数无效。');
-   const id=translationJobId(input.jobId),source=translationSource(input.source),{snapshot,sourceFingerprint}=await freezeTranslationSource({source,store,reportJobs,collectReportFields,adminDrafts});if(closing)throw new TranslationJobError('服务正在关闭，无法创建翻译任务。',503);
+   const id=translationJobId(input.jobId),source=translationSource(input.source),{snapshot,sourceFingerprint}=await freezeTranslationSource({source,store,reportJobs,collectReportFields,adminDrafts,targetLang:input.targetLang});if(closing)throw new TranslationJobError('服务正在关闭，无法创建翻译任务。',503);
    const config=modelConfig.getPrivate(),model=modelConfigSnapshot(config),fingerprint=modelConfigFingerprint(model);
    if(jobs.has(id)){const old=find(id);if(old.sourceFingerprint!==sourceFingerprint||old.targetLang!==input.targetLang||old.modelConfigFingerprint!==fingerprint)throw new TranslationJobError('相同翻译任务标识对应不同来源、语种或模型设置，不能覆盖。',409);return summary(await visibleJob(old));}
    requireTestedExecutionConnection(config);

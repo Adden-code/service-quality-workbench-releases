@@ -1,8 +1,9 @@
+import {mismatchedReasons} from './report-language-choice.mjs';
 import {hasReportClusterPolicy,reportClusterView,reportClusterTextParts} from './report-issue-clusters.mjs';
 import {nativeReportLanguage,createNativeReportLocale} from './native-report-locale.mjs';
 import {selectConsultationCaseExcerpts} from './consultation-excerpts.mjs';
 import {CONVERSATION_UNVERIFIED,groundedConversationQuote} from './role-evidence.mjs';
-import {reusableEnglishBaseTranslation} from './translation-language.mjs';
+import {verifiedEnglishProse,reusableEnglishBaseTranslation} from './translation-language.mjs';
 import {sceneDeliveryRows,sceneDeliveryValue} from './scene-delivery-values.mjs';
 
 const array=value=>Array.isArray(value)?value:[];
@@ -32,7 +33,15 @@ const fixed=new Map(Object.entries({
 export const englishReportValue=value=>fixed.get(String(value??''))??String(value??'');
 // These are validated program enums, not generated prose needing translation.
 const vocScenes=new Set(['产品质量','兼容性与功能','赠品与配件缺失','售后/退换货','物流配送','客服响应','价格','其他','强烈负面情绪']);
-export function reportVocSceneLabel(value,language='zh',fallback=value=>String(value??'')){return language==='en'&&vocScenes.has(value)?englishReportValue(value):language==='zh'?String(value??''):fallback(value);}
+const chineseVocScenes=new Map([...vocScenes].map(label=>[englishReportValue(label),label]));
+export function reportVocSceneLabel(value,language='zh',fallback=value=>String(value??'')){
+ if(language==='en'&&vocScenes.has(value))return englishReportValue(value);
+ if(language==='zh'){
+  if(vocScenes.has(value))return value;
+  if(chineseVocScenes.has(value))return chineseVocScenes.get(value);
+ }
+ return fallback(value);
+}
 export const reportSentiment=value=>['负向','负面','negative'].includes(String(value??'').toLowerCase())?'negative':['中性','中立','中评','neutral'].includes(String(value??'').toLowerCase())?'neutral':['正向','正面','positive'].includes(String(value??'').toLowerCase())?'positive':'unknown';
 export function reportEnglishBaseTranslations(snapshot,enrichment={}){
  const reused=new Map();if(snapshot?.targetLang!=='en')return reused;
@@ -58,7 +67,7 @@ export function visibleReportClusters(snapshot,enrichment={}){
  * Original worksheet values, private metadata, traces, IDs and model settings are never traversed.
  * Header names are collected only for separate Field Guide aliases, never rewritten in the source sheet.
  */
-export function collectReportTranslationFields(snapshot,enrichment={}){
+export function collectReportTranslationFields(snapshot,enrichment={},targetLang=undefined){
  const reused=reportEnglishBaseTranslations(snapshot,enrichment),fields=[],seen=new Set(),add=(parts,text)=>{const id=reportFieldId(...parts);if(readable(text)&&!seen.has(id)&&!reused.has(id)){seen.add(id);fields.push({id,text});}};
  add(['task','name'],snapshot?.taskName);
  if(snapshot?.executionSnapshot){
@@ -125,27 +134,60 @@ export function collectReportTranslationFields(snapshot,enrichment={}){
   array(enrichment.vocItems).forEach((item,index)=>{if(!array(snapshot?.records).some(record=>record.id===item.id))return;for(const key of ['scene','painPoint','reason','evidenceQuote'])add(['voc',index,key],item[key]);});
  }
  if(!consultation||sections.includes('improvements'))visibleReportClusters(snapshot,enrichment).forEach(({item,index})=>{for(const key of ['label','summary','action'])add(['cluster',index,key],item[key]);for(const [key,plural]of[['summary','summaries'],['action','actions']]){array(item[plural]).forEach((part,partIndex)=>add(['cluster',index,key,'part',partIndex],part));add(['cluster',index,key,'joined'],array(item[plural]).join('\n'));}if(hasReportClusterPolicy(snapshot)){add(['cluster',index,'primaryLabel'],item.primaryLabel);for(const key of ['summary','action'])reportClusterTextParts(item,key).forEach((part,partIndex)=>add(['cluster',index,key,'part',partIndex],part));}});
+ // Original-text columns are translated by the base job. A derived view
+ // translates generated text, not the source transcripts a second time.
+ if(targetLang&&nativeReportLanguage(snapshot)===targetLang){
+  const reasons=mismatchedReasons(snapshot,targetLang);
+  return fields.filter(field=>reasons.has(field.text));
+ }
+ if(targetLang==='zh')return fields.filter(({id,text})=>
+  /^(?:record|scene\.row|cluster|excellent|voc|issue|improvement)\./.test(id)&&
+  !/\.(?:comment|reply|conversation|product|quote|evidenceQuote|turn\.[^.]+)$/.test(id)&&
+  (/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(text)||/^(?:voc|cluster|excellent)\./.test(id)&&/[A-Za-z]{2,}/.test(text)||/[\p{Script=Thai}\p{Script=Arabic}\p{Script=Cyrillic}]/u.test(text))&&
+  !/\p{Script=Han}/u.test(text));
  return fields;
 }
 
 export function groundedReportQuote(record,quote,turnId,mode){return record?.inputMode==='raw-transcript-v1'?groundedConversationQuote(record,quote):mode===CONVERSATION_UNVERIFIED?groundedConversationQuote(record,quote,turnId):Boolean(readable(quote)&&array(record?.turns).some(turn=>['客户','用户','customer','user'].includes(String(turn.role??'').toLowerCase())&&(turnId===undefined||String(turn.id)===String(turnId))&&String(turn.text??'').includes(quote)));}
 
 export function createReportLocale(snapshot,enrichment={},options={}){
- if(nativeReportLanguage(snapshot))return createNativeReportLocale(snapshot,enrichment,{englishValue:englishReportValue});
- const language=options.language==='en'?'en':'zh',fields=collectReportTranslationFields(snapshot,enrichment),byId=new Map(fields.map(field=>[field.id,field])),byText=new Map(),entries=new Map(),reused=reportEnglishBaseTranslations(snapshot,enrichment),reusedByText=new Map();
+ const native=nativeReportLanguage(snapshot);let original;
+ if(native){
+  original=createNativeReportLocale(snapshot,enrichment,{englishValue:englishReportValue});
+  if(!options.language||options.language===native&&!mismatchedReasons(snapshot,native).size)return original;
+ }
+ const language=options.language==='en'?'en':'zh',fields=collectReportTranslationFields(snapshot,enrichment,language),byId=new Map(fields.map(field=>[field.id,field])),byText=new Map(),entries=new Map(),reused=language==='en'?reportEnglishBaseTranslations(snapshot,enrichment):new Map(),reusedByText=new Map();
  for(const value of reused.values())if(!reusedByText.has(value.source))reusedByText.set(value.source,value);
  for(const field of fields){if(!byText.has(field.text))byText.set(field.text,[]);byText.get(field.text).push(field.id);}
  // A translation from another language or an unknown field can never become an English report value.
- if(!options.translationJob?.targetLang||options.translationJob.targetLang==='en')for(const entry of array(options.translations)){const field=byId.get(entry?.id);if(field&&entry.sourceText===field.text&&!entries.has(entry.id))entries.set(entry.id,entry);}
+ if(!options.translationJob?.targetLang||options.translationJob.targetLang===language)for(const entry of array(options.translations)){const field=byId.get(entry?.id);if(field&&entry.sourceText===field.text&&!entries.has(entry.id))entries.set(entry.id,entry);}
  // Content-job result envelopes historically omit detectedLanguage. An exact,
  // source-bound same result still passes the shared Latin-source check.
- const state=(id,source)=>{const reusedValue=reused.get(id);if(reusedValue?.source===source)return reusedValue;const field=byId.get(id),entry=entries.get(id);if(!field||field.text!==source)return{status:'missing',text:''};const checked=entry?.status==='same'&&entry.detectedLanguage===undefined?{...entry,detectedLanguage:'en'}:entry;if(reusableEnglishBaseTranslation(source,checked))return{status:entry.status,text:entry.status==='same'?source:entry.text};return{status:entry?.status==='failed'?'failed':entry?.status==='pending'?'pending':'missing',text:''};};
+ const state=(id,source)=>{const reusedValue=reused.get(id);if(reusedValue?.source===source)return reusedValue;const field=byId.get(id),entry=entries.get(id);if(!field||field.text!==source)return{status:'missing',text:''};if(language==='zh'){
+  if(entry?.status==='translated'&&typeof entry.text==='string'&&/\p{Script=Han}/u.test(entry.text))return {status:'translated',text:entry.text};
+  if(entry?.status==='same'&&/\p{Script=Han}/u.test(source))return {status:'same',text:source};
+  return {status:entry?.status||'missing',text:''};
+ }const checked=entry?.status==='same'&&entry.detectedLanguage===undefined?{...entry,detectedLanguage:'en'}:entry;if(reusableEnglishBaseTranslation(source,checked))return{status:entry.status,text:entry.status==='same'?source:entry.text};return{status:entry?.status==='failed'?'failed':entry?.status==='pending'?'pending':'missing',text:''};};
  const lookup=source=>{const ids=byText.get(source)||[];return ids.map(id=>state(id,source)).find(value=>['same','translated'].includes(value.status))||reusedByText.get(source)||ids.map(id=>state(id,source)).find(value=>value.status==='failed')||ids.map(id=>state(id,source)).find(value=>value.status==='pending')||{status:'missing',text:''};};
- const fallback=value=>`[Untranslated: ${value.status==='failed'?'translation failed':value.status==='pending'?'translation pending':'English translation unavailable'}]`;
- const text=(id,source)=>{source=String(source??'');if(language==='zh'||!source.trim())return source;const value=state(id,source);return value.text||fallback(value,source);};
- const display=source=>{source=String(source??'');if(language==='zh'||!source.trim())return source;const value=lookup(source);return value.text||fallback(value,source);};
+ const fallback=(value,source)=>language==='zh'?source+' [待补译]':`[Untranslated: ${value.status==='failed'?'translation failed':value.status==='pending'?'translation pending':'English translation unavailable'}]`;
+ const text=(id,source)=>{source=String(source??'');if(!source.trim()||language==='zh'&&!byText.has(source))return source;const value=state(id,source);return value.text||fallback(value,source);};
+ const display=source=>{source=String(source??'');if(!source.trim()||language==='zh'&&!byText.has(source))return source;const value=lookup(source);return value.text||fallback(value,source);};
  const sourceLabel=source=>{source=String(source??'');if(language==='zh'||!source.trim())return source;const value=lookup(source);return value.text?value.text===source?source:`${value.text} [Original: ${source}]`:`[Original: ${source}]`;};
  const quote=source=>{source=String(source??'');if(!source.trim())return'Original: [empty]\nEnglish translation: [not applicable]';return`Original: ${source}\nEnglish translation: ${display(source)}`;};
  const counts={total:fields.length,done:0,failed:0,pending:0,missing:0};for(const field of fields){const value=state(field.id,field.text);if(['same','translated'].includes(value.status))counts.done++;else counts[value.status]++;}
- return{language,fields,text,display,sourceLabel,quote,state,translation:source=>lookup(String(source??'')),counts,value:englishReportValue,ruleLabel:(id,source)=>{if(language==='zh')return String(source||id);const builtin=ENGLISH_BUSINESS_RULES.find(rule=>rule.id===id)?.label;if(builtin)return builtin;const value=lookup(String(source||id));return value.text||`${id} · ${fallback(value,String(source||id))}`;}};
+ // Keep strict label translation separate from a finding. A reviewer must
+ // always be able to read the original reason when a translation is unavailable.
+ const reason=value=>{
+  const source=String(value??'');
+  if(!source.trim()||language==='en'&&verifiedEnglishProse(source))return source;
+  const displayed=display(source);
+  return displayed.startsWith('[Untranslated:')?source+' '+displayed:displayed;
+ };
+ if(native===language&&original){
+  // Same-language delivery only asks for mismatched explanations, never for
+  // frozen labels, verdicts or original customer text.
+  const explain=value=>byText.has(value)?reason(value):original.reason(value);
+  return {...original,reason:explain,display:value=>byText.has(value)?explain(value):original.display(value),fields,counts};
+ }
+ return{language,fields,text,reason,display,sourceLabel,quote,state,translation:source=>lookup(String(source??'')),counts,value:englishReportValue,ruleLabel:(id,source)=>{if(language==='zh')return String(source||id);const builtin=ENGLISH_BUSINESS_RULES.find(rule=>rule.id===id)?.label;if(builtin)return builtin;const value=lookup(String(source||id));return value.text||`${id} · ${fallback(value,String(source||id))}`;}};
 }

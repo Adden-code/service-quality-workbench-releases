@@ -24,5 +24,9 @@ export function createNativeReportLocale(snapshot,enrichment,{englishValue=v=>v}
  const display=source=>{source=String(source??'');if(!source.trim())return source;if(prose.has(source))return prose.get(source);if(terms.has(source))return terms.get(source);if(language==='zh')return source;const fixed=englishValue(source);if(fixed!==source)return fixed;return !/[\p{Script=Han}\p{Script=Arabic}\p{Script=Cyrillic}\p{Script=Devanagari}]/u.test(source)?source:'Native field unavailable; see the audit.';};
  const translation=source=>{const item=originals.get(source);return item&&['translated','same'].includes(item.status)&&String(item.text||'').trim()?item:{status:item?.status||'missing',text:''};};
  const translated=source=>{const item=translation(source);return item.text||(language==='en'?'Original-text translation unavailable; see source.':'原文译文缺失，请查看原文。');};
- return{native:true,language,fields:[],counts:{total:0,done:0,failed:0,pending:0,missing:0},display,text:(_id,source)=>display(source),sourceLabel:source=>String(source??''),translation,state:(_id,source)=>translation(source),quote:source=>`Original: ${source}\nTranslation: ${translated(source)}`,value:englishValue,ruleLabel:(id,source)=>projection.rules.find(r=>r.id===id)?.title||display(source||id)};
+ const reason=source=>{
+  const shown=display(source);
+  return shown===unavailable?source+(language==='en'?' [Translation needed]':' [待补译]'):shown;
+ };
+ return{native:true,language,reason,fields:[],counts:{total:0,done:0,failed:0,pending:0,missing:0},display,text:(_id,source)=>display(source),sourceLabel:source=>String(source??''),translation,state:(_id,source)=>translation(source),quote:source=>`Original: ${source}\nTranslation: ${translated(source)}`,value:englishValue,ruleLabel:(id,source)=>projection.rules.find(r=>r.id===id)?.title||display(source||id)};
 }

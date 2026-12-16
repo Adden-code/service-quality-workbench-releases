@@ -36,6 +36,10 @@ function fixture(language='en',{emptyComment=false}={}){
   for(let i=15;i<=20;i++)s.ecommerce.raw[i]='Pass';
   s.aiExecution={status:'completed',runId:'synthetic-inspection'};
   s.aiResults=basis.rules.map(r=>({ruleId:r.id,verdict:index&&r.id==='EC-TARGET'?'不符合':'符合',reason:language==='en'?(index&&r.id==='EC-TARGET'?'The agent does not address the specific customer request.':'The agent answers the customer request with specific information.'):'客服回应用户的具体诉求。',evidence:[2],referenceIds:[]}));
+  // A VOC analysis is only displayed when the task has an actual classified voice.
+  s.sceneCapabilities={outputs:{ecommerceClassification:{status:'completed',value:{
+   evaluationType:index?'好评负向':'好评正向',polarity:index?'negative':'positive',vocKind:index?'substantive':'none'
+  }}}};
   s.review={status:'待审核',reviewer:'Synthetic reviewer',drafts:{},history:[]};
  }
  return{...base,task:base.state.tasks[0],frozen};
@@ -58,7 +62,7 @@ async function delivery(t,language='en',options={}){
  t.after(async()=>{await service.close();assert.ok(dir.startsWith(evidence+path.sep));await fs.rm(dir,{recursive:true,force:true});});
  const before=JSON.stringify(f.state);await service.create({jobId:'synthetic-native-'+language,taskId:f.task.id,conclusionMode:'ai'});await service.waitForIdle();const result=await service.getResult('synthetic-native-'+language);
  assert.equal(result.job.status,options.wrongCluster?'completed_with_warnings':'completed',JSON.stringify(result.job));assert.equal(JSON.stringify(f.state),before,'Delivery must preserve original verdicts and reasons');
- return{...f,...result,requests,service};
+ return{...f,...result,requests,service,dir};
 }
 
 test('native English report requests carry the frozen target language and never rerun inspection',async t=>{
@@ -66,11 +70,11 @@ test('native English report requests carry the frozen target language and never 
  for(const request of native){assert.equal(request.contract,'native-report-v1');assert.equal(request.contentLanguage,'en');assert.equal(request.targetLang,'en');assert.doesNotMatch(request.system,/\p{Script=Han}/u);}
  assert.ok(native.find(r=>r.kind==='voc').input.records[0].comment.includes('赠品没有收到。'));
  assert.equal(f.enrichment.issueClusters[0].label,'Missing response to the gift request');
- await assert.rejects(f.service.create({jobId:'wrong-language',taskId:f.task.id,targetLang:'zh'}),{code:'NATIVE_LANGUAGE_LOCKED'});
+ await assert.rejects(f.service.create({jobId:'wrong-language',taskId:f.task.id,targetLang:'xx'}),{code:'INVALID_OUTPUT_LANGUAGE'});
 });
 
 test('native English HTML and Excel localize program enums and fixed history notes while retaining original audit',async t=>{
- const f=await delivery(t),before=JSON.stringify({snapshot:f.snapshot,enrichment:f.enrichment}),locale=createReportLocale(f.snapshot,f.enrichment),html=buildBusinessReportHtml(f.snapshot,f.enrichment,{language:'zh'}),xlsx=await buildBusinessDeliveryXlsx(f.snapshot,f.enrichment,{language:'zh'}),sheets=await readXlsx(xlsx);
+ const f=await delivery(t),before=JSON.stringify({snapshot:f.snapshot,enrichment:f.enrichment}),locale=createReportLocale(f.snapshot,f.enrichment),html=buildBusinessReportHtml(f.snapshot,f.enrichment,{language:'en'}),xlsx=await buildBusinessDeliveryXlsx(f.snapshot,f.enrichment,{language:'en'}),sheets=await readXlsx(xlsx);
  assert.equal(locale.display('符合'),'Pass');assert.equal(locale.display('不符合'),'Fail');assert.equal(locale.display('赠品与配件缺失'),'Missing gifts and accessories');
  assert.ok(f.snapshot.records.flatMap(r=>r.historical).every(r=>r.reason===missingHistory));
  const main=html.replace(/<details class="original-ai-audit"[\s\S]*?<\/details>/g,'').replace(/<div class="original">[\s\S]*?<\/div>/g,'');
@@ -90,7 +94,7 @@ test('native English HTML and Excel localize program enums and fixed history not
 test('Chinese frozen task keeps program notes and enum display in Chinese',async t=>{
  const f=await delivery(t,'zh'),locale=createReportLocale(f.snapshot,f.enrichment);assert.equal(locale.language,'zh');assert.equal(locale.display('符合'),'符合');assert.equal(locale.display('赠品与配件缺失'),'赠品与配件缺失');
  assert.ok(f.snapshot.records.flatMap(r=>r.historical).every(r=>r.reason==='原表历史人工结论未附具体问题说明。'));
- assert.match(buildBusinessReportHtml(f.snapshot,f.enrichment,{language:'en'}),/<html lang="zh-CN"/);
+ assert.match(buildBusinessReportHtml(f.snapshot,f.enrichment,{language:'zh'}),/<html lang="zh-CN"/);
 });
 
 test('English fixed note is generated locally without changing original human issue or legacy Chinese snapshots',()=>{
@@ -111,3 +115,25 @@ test('empty-comment VOC notice is generated in English locally without a VOC req
 });
 
 
+
+for(const language of ['en','zh'])test('01144 native '+language+' cross-language report preserves analysis and translates only the display',async t=>{
+ const {createTranslationJobs}=await import('../server/translation-jobs.mjs');
+ const f=await delivery(t,language),targetLang=language==='en'?'zh':'en',before=JSON.stringify(f.snapshot),requested=[];
+ const synthetic=targetLang==='en'?'The reply addresses the specific customer request.':'回复已说明具体问题。';
+ const client={async enrichBusinessReport({kind,input}){
+  assert.equal(kind,'translation');assert.equal(input.targetLang,targetLang);requested.push(...input.items.map(v=>v.text));
+  return {items:input.items.map(({id,text})=>({id,translation:synthetic,isTargetLanguage:false,detectedLanguage:language}))};
+ }};
+ const jobs=await createTranslationJobs({dataDir:f.dir,reportJobs:f.service,modelConfig:{getPrivate:()=>({...config,timeoutMs:30000})},client,retryDelayMs:0});
+ try{
+  const job=await jobs.create({jobId:'cross-translation-'+language,source:{kind:'report',jobId:f.job.id},targetLang});
+  await jobs.waitForIdle();const result=await jobs.getResult(job.id);
+  const original=language==='en'?'The agent does not address the specific customer request.':'客服回应用户的具体诉求。';
+  assert.ok(requested.includes(original));assert.ok(result.translations.some(x=>x.sourceText===original&&x.text===synthetic));
+  const options={language:targetLang,translations:result.translations,translationJob:result.job};
+  const report=buildBusinessReportHtml(f.snapshot,f.enrichment,options);
+  assert.ok(report.includes(targetLang==='en'?'<html lang="en"':'<html lang="zh-CN"'));
+  assert.ok(report.includes(synthetic));assert.ok(!report.includes(original));assert.equal(JSON.stringify(f.snapshot),before);
+  assert.equal(f.job.nativeLanguage,language);
+ }finally{await jobs.close();}
+});

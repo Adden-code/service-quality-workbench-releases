@@ -1,5 +1,7 @@
 // Application/API and spreadsheet reader errors. Values retain source placeholders.
 export const ERROR_ROOT01131_EN=Object.freeze({
+  "请选择中文或英文。": "Choose Chinese or English.",
+  "请选择中文或英文。 / Choose Chinese or English.": "Choose Chinese or English.",
   "请求内容超过大小限制。": "The request exceeds the size limit. Reduce the uploaded content and try again.",
   "不支持的模型执行引擎。": "This model execution engine is not supported.",
   "工作区数据目录必须位于 public 目录之外。": "The workspace data directory must be outside the public web directory.",

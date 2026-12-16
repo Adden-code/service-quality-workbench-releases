@@ -34,15 +34,15 @@ test('derived creation failure remains downloadable with explicit warning and re
 });
 
 test('derived pause/resume/retry controls route to translation jobs independently of base report controls',async()=>{
- const f=setup({derivedStatus:'running'});try{f.manager.setActive(true);await flush();await f.manager.handleAction('business-generate-english');for(const action of ['pause','resume','retry'])await f.manager.handleAction(`business-${action}`,{dataset:{stage:'report'}});assert.deepEqual(f.calls.filter(row=>row[0]==='action').map(row=>row[2]),['pause','resume','retry']);assert.ok(!f.calls.some(row=>row[0]==='base'&&/\/(pause|resume|retry)$/.test(row[1])));}finally{f.manager.close();}
+ const f=setup({derivedStatus:'running'});try{f.manager.setActive(true);await flush();await f.manager.handleAction('business-generate-english');for(const action of ['pause','resume','retry'])await f.manager.handleAction(`business-${action}`,{dataset:{stage:'report'}});assert.deepEqual(f.calls.filter(row=>row[0]==='action').map(row=>row[2]),['pause','resume','retry']);assert.ok(!f.calls.some(row=>row[0]==='base'&&/\/(pause|resume|retry)$/.test(row[1])));assert.match(JSON.stringify(f.notes),/补译已完成|Generate and download/);}finally{f.manager.close();}
 });
 
-test('report language is independent, preserves explicit choice and synchronizes original translation target on selection',()=>{
- const f=setup();try{assert.ok(f.manager.view(f.state,f.ui).includes('business-report-language'));assert.equal(f.manager.handleChange('business-report-language','zh'),true);assert.equal(f.ui.businessReportLanguage,'zh');assert.equal(f.ui.businessTargetLang,'zh');assert.equal(f.manager.handleChange('business-report-language','en'),true);assert.equal(f.ui.businessReportLanguage,'en');assert.equal(f.ui.businessTargetLang,'en');}finally{f.manager.close();}
+test('report language is independent, preserves explicit choice and preserves the separate original translation target',()=>{
+ const f=setup();try{assert.ok(f.manager.view(f.state,f.ui).includes('business-report-language'));assert.equal(f.manager.handleChange('business-report-language','zh'),true);assert.equal(f.ui.businessReportLanguage,'zh');assert.equal(f.ui.businessTargetLang,'en');assert.equal(f.manager.handleChange('business-target-lang','zh'),true);assert.equal(f.manager.handleChange('business-report-language','en'),true);assert.equal(f.ui.businessReportLanguage,'en');assert.equal(f.ui.businessTargetLang,'zh');}finally{f.manager.close();}
 });
 
 test('English export view localizes controls and dynamic counts while task names and form values remain Original',async()=>{
- const previous=getLocale();setLocale('en');const f=setup();try{f.manager.setActive(true);await flush();const html=f.manager.view(f.state,f.ui);for(const label of ['Business deliverables','Report language','Original text translation target','English report content translation','Combined business deliverable progress'])assert.ok(html.includes(label),label);assert.ok(html.includes(f.state.tasks[0].name));assert.ok(html.includes('value="combined"'));assert.ok(!html.includes('最终结论口径'));await f.manager.handleAction('business-download-html');assert.ok(f.notes.some(row=>String(row[0]).includes('Downloaded')));}finally{f.manager.close();setLocale(previous);}
+ const previous=getLocale();setLocale('en');const f=setup();try{f.manager.setActive(true);await flush();const html=f.manager.view(f.state,f.ui);for(const label of ['Business deliverables','Report language','Original text translation target','Report content translation','Combined business deliverable progress'])assert.ok(html.includes(label),label);assert.ok(html.includes(f.state.tasks[0].name));assert.ok(html.includes('value="combined"'));assert.ok(!html.includes('最终结论口径'));await f.manager.handleAction('business-download-html');assert.ok(f.notes.some(row=>String(row[0]).includes('Downloaded')));}finally{f.manager.close();setLocale(previous);}
 });
 
 test('legacy target language remains independent from report language and default report follows UI until explicitly selected',()=>{
@@ -61,7 +61,7 @@ test('default translation client runs through authenticated api with no fetch/do
 });
 
 test('opening exports, locale changes and downloads never create a missing English report translation job',async()=>{
- const f=setup(),previous=getLocale();try{f.manager.setActive(true);await flush();assert.equal(f.calls.filter(row=>row[0]==='create').length,0);setLocale('en');f.manager.view(f.state,f.ui);f.manager.setActive(true);await flush();assert.equal(f.calls.filter(row=>row[0]==='create').length,0);await f.manager.handleAction('business-download-html');assert.equal(f.calls.filter(row=>row[0]==='create').length,0);assert.ok(f.manager.view(f.state,f.ui).includes('Generate English view'));await f.manager.handleAction('business-generate-english');assert.equal(f.calls.filter(row=>row[0]==='create').length,1);}finally{f.manager.close();setLocale(previous);}
+ const f=setup(),previous=getLocale();try{f.manager.setActive(true);await flush();assert.equal(f.calls.filter(row=>row[0]==='create').length,0);setLocale('en');f.manager.view(f.state,f.ui);f.manager.setActive(true);await flush();assert.equal(f.calls.filter(row=>row[0]==='create').length,0);await f.manager.handleAction('business-download-html');assert.equal(f.calls.filter(row=>row[0]==='create').length,0);assert.ok(f.manager.view(f.state,f.ui).includes('Generate translated report'));await f.manager.handleAction('business-generate-english');assert.equal(f.calls.filter(row=>row[0]==='create').length,1);}finally{f.manager.close();setLocale(previous);}
 });
 
 test('an explicit English base generation authorizes its automatic second stage when the base later completes',async()=>{
