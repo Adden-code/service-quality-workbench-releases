@@ -70,7 +70,8 @@ export function reportIssueHierarchyHtml(snapshot,enrichment,{english=false,disp
  display=value=>businessProse(translate(value),english);
  const records=new Map(array(snapshot.records).map(record=>[record.id,record]));
  const source=id=>sourceLabel?sourceLabel(id):(()=>{const row=records.get(id);return array(row?.sourceRows).length?row.sourceRows.join('、'):row?.sourceRow||row?.externalId||id;})();
- const primaryLabel=group=>businessProse(english?(group.english||display(group.label)):group.label,english);
+ const standard=new Map([['服务礼仪','Service etiquette'],['服务规范','Service standards'],['服务礼仪与沟通规范','Service etiquette and communication standards'],['探需','Needs discovery'],['探需动作','Needs discovery'],['是否有探需动作','Needs discovery'],['导购意识','Sales guidance'],['是否有主动导购和转化意识','Sales guidance'],['销售意识','Sales guidance']]);
+ const primaryLabel=group=>businessProse(english?(group.english||standard.get(group.label)||display(group.label)):group.label,english);
  const displayParts=values=>values.map(value=>display(value)).join(english?'; ':'；');
  const notice=english?'Model-assisted clusters are for reference. Check the original feedback.':'原因聚类由模型辅助生成，仅供参考，请结合原文复核。';
  if(!view.issueClusterHierarchy.length)return`<p class="note">${english?'Cause clusters are pending; missing analysis does not mean no issues.':'原因聚类尚未生成，分析缺失不表示没有问题。'}</p>`;

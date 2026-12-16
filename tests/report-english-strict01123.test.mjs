@@ -1,3 +1,4 @@
+import {sceneDeliverySheets} from '../public/scene-delivery.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {buildBusinessDeliveryXlsx} from '../public/business-delivery.mjs';
 import {buildBusinessReportHtml} from '../public/business-report.mjs';
@@ -53,7 +54,7 @@ test('configured AI grouping and unplanned non-Latin text use English status ins
  snapshot.executionSnapshot.template.groupBy='salesStage';
  for(const row of snapshot.sceneAudit)row.capabilities.outputs.salesStage.value.label=label;
  const options={language:'en',translations:forged(snapshot,enrichment)},html=buildSceneReportHtml(snapshot,enrichment,options);
- assert.ok(html.includes(label));assert.ok(!mainHtml(html).includes(label));
+ assert.ok(!html.includes(label));assert.ok(JSON.stringify(sceneDeliverySheets(snapshot,enrichment)).includes(label));
  assert.match(sceneReportLocale(snapshot,enrichment,options).text('نص النموذج'),/^\[Untranslated:/);
 });
 
