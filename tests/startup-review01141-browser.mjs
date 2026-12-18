@@ -67,9 +67,16 @@ try{for(const language of ['en','zh']){
   // A real write from a different client makes this page stale.
   await page.locator('[data-act="ec-inline-verdict"][data-rule="EC-TEXT"][data-verdict="不符合"]').click();
   await page.locator('#inline-reason-EC-TEXT').fill('Synthetic issue with the reply.');
-  const latest=await doc(),exported=await fetch(origin+'/api/task-lifecycle',{method:'POST',headers:{Origin:origin,'X-Workspace-Token':latest.token,'Content-Type':'application/json'},body:JSON.stringify({taskIds:[s.taskId],action:'deliverable',deliveryId:crypto.randomUUID(),kind:'excel'})});
-  assert.equal(exported.status,200,await exported.text());
+  // Race a second writer only after the browser has frozen its revision.
+  // A background sync may otherwise legitimately refresh it before the click.
+  let conflictingWrite;
+  await page.route('**/api/review',async route=>{
+    const latest=await doc(),exported=await fetch(origin+'/api/task-lifecycle',{method:'POST',headers:{Origin:origin,'X-Workspace-Token':latest.token,'Content-Type':'application/json'},body:JSON.stringify({taskIds:[s.taskId],action:'deliverable',deliveryId:crypto.randomUUID(),kind:'excel'})});
+    conflictingWrite={status:exported.status,before:latest.revision,after:(await doc()).revision};
+    await route.continue();
+  },{times:1});
   await submit('ec-inline-confirm',409);await page.locator('#toast-root .toast.error').waitFor();
+  assert.equal(conflictingWrite.status,200);assert.equal(conflictingWrite.after,conflictingWrite.before+1);
   const stale=await page.locator('#workspace-warning').innerText();
   assert.match(stale,language==='en'?/reload/i:/重新加载/);
   if(language==='en')assert.doesNotMatch(stale+bad,/\p{Script=Han}/u);
@@ -80,7 +87,7 @@ try{for(const language of ['en','zh']){
   await submit('ec-inline-confirm');await act('reopen-review').waitFor();
   const changed=await packet();assert.equal(changed.status,'已确认');assert.equal(changed.drafts['EC-TEXT'].verdict,'不符合');
   assert.equal(finalReviewSource((await doc()).state.sessions[0]),'human_changed');assert.equal(changed.history.length,6);assert.equal(testCalls,1);assert.equal(manual,0);
-  assert.deepEqual(errors,[]);checked.push({language,typed,arabicReading:true,sourceBeforeAndAfter:true,automaticTests:testCalls,manual,initialHistory:direct.history.length,changedHistory:changed.history.length,rejectedStale:true,rejectedOldSuccess:true});
+  assert.deepEqual(errors,[]);checked.push({language,typed,conflictingWrite,arabicReading:true,sourceBeforeAndAfter:true,automaticTests:testCalls,manual,initialHistory:direct.history.length,changedHistory:changed.history.length,rejectedStale:true,rejectedOldSuccess:true});
   console.log(JSON.stringify(checked.at(-1)));
  }finally{gateway.resolve();await page.close();await new Promise(r=>server.close(r));}
 }}finally{await browser.close();}
