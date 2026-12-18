@@ -51,7 +51,7 @@ export function renderEcReportVoc({snapshot,enrichment={},T=value=>value,L=(zh,e
  const positiveTitle=L('用户正向声音','Positive customer feedback'),negativeTitle=L('用户负向声音','Negative customer feedback');
  let html=note(L('按有效反馈的正负向声音统计。','Counts cover positive and negative valid feedback.'));
  html+=table([L('声音分组','Feedback group'),L('条数','Records'),L('占有效声音比例','Share of valid feedback')],[[positiveTitle,counts.positive,counts.valid?`${(counts.positive/counts.valid*100).toFixed(1)}%`:'—'],[negativeTitle,counts.negative,counts.valid?`${(counts.negative/counts.valid*100).toFixed(1)}%`:'—']]);
- html+=note(L(`无效评价 ${counts.invalid} 条、待分类 ${counts.unknown} 条，不计入正负声音。`,`Invalid feedback: ${counts.invalid}; classification pending: ${counts.unknown}. Both are excluded from positive/negative counts.`),'voc-exclusions');
+ html+=note(L(`无效评价 ${counts.invalid} 条、待分类 ${counts.unknown} 条，不计入正负声音。`,`Invalid feedback: ${counts.invalid}; awaiting classification: ${counts.unknown}. Both are excluded from positive/negative counts.`),'voc-exclusions');
  html+=`<div class="voc-positive"><h3>${escape(positiveTitle)} · ${counts.positive}</h3>`;
  html+=summary.positive.length?table([L('原会话ID','Source conversation ID'),L('用户评价原文','Customer review — Original'),L('译文','Translation')],summary.positive.map(item=>[sourceId(item),item.original,translated(item)])):note(L('本批没有已归类的正面声音。','No classified positive feedback in this batch.'),'voc-empty');
  html+='</div><div class="voc-negative"><h3>'+escape(negativeTitle)+' · '+counts.negative+'</h3>';

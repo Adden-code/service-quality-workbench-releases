@@ -150,3 +150,10 @@ test('v81 Chinese consultation report uses business verdicts in the generated fo
  assert.doesNotMatch(html,/有Fail则Fail|否则Pass|>NA<|至少一项Fail/);
  assert.match(html,/任一子项不通过，整体不通过，否则整体通过/);
 });
+
+for(const scene of ['ecommerce','consultation'])test('v81 '+scene+' English report labels counts explicitly instead of using pending placeholders',()=>{
+ const {snapshot,enrichment}=sceneReportFixture(scene,2);
+ const html=buildSceneReportHtml(snapshot,enrichment,{language:'en'});
+ const visible=html.replace(/<style[\s\S]*?<\/style>/g,'').replace(/<[^>]+>/g,' ');
+ assert.doesNotMatch(visible,/\bpending\b|highlights? commentary|尚未生成/i);
+});

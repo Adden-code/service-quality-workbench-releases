@@ -61,7 +61,7 @@ for(const native of [false,true])for(const language of ['zh','en'])test(`01135 $
  if(native){snapshot.executionSnapshot.languageExecution={mode:'native-v1',contentLanguage:language,selectedMaterialHash:'synthetic-hash'};snapshot.executionSnapshot.languageMaterialRef='synthetic-ref';snapshot.nativeDisplay={materialRef:'synthetic-ref',languageExecution:{selectedMaterialHash:'synthetic-hash'},terms:[],rules:[],template:snapshot.executionSnapshot.template};}
  const locale=sceneReportLocale(snapshot,f.enrichment,{language}),html=renderEcReportVoc({snapshot,enrichment:f.enrichment,T:locale.text,L:(zh,en)=>locale.english?en:zh,source:locale.source,translation:locale.translation});
  assert.ok(html.includes(language==='en'?'Positive customer feedback · 3':'用户正向声音 · 3'));assert.match(html,/服务很好/);assert.match(html,/Translated original good/);assert.match(html,/Strong negative sentiment|强烈负面情绪/);
- if(language==='en'){assert.doesNotMatch(html,/无效评价|痛点分析|无负面声音/);assert.match(html,/Customer review — Original/);assert.match(html,/Invalid feedback: 1; classification pending: 1/);}
+ if(language==='en'){assert.doesNotMatch(html,/无效评价|痛点分析|无负面声音/);assert.match(html,/Customer review — Original/);assert.match(html,/Invalid feedback: 1; awaiting classification: 1/);}
 });
 
 for(const language of ['zh','en'])test(`01135 non-configured ${language} export uses the same VOC groups and preserves original comments`,()=>{
