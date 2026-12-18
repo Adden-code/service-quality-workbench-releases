@@ -4,7 +4,9 @@ import {productVersion} from './version.mjs';
 export function upgradeGuide(lang){return lang==='en'?`
 ${productVersion} — Bilingual delivery and review
 Choose Chinese or English separately for the report and for original text translations. Frozen judgments remain unchanged. If translations are missing, use Exports > Retry missing items, then generate and download the report again. Reply examples are selected in the report language.
-Review cards now show matching reasons once. Open the inline editor to change a reason. All records use a single column.
+Each card shows the reason once, in your interface language when available. Select a verdict directly to change it. Editing a reason does not change the verdict. Opening a conversation automatically requests any translation needed for reading. The source stays available. Legacy records open in a read-only review layout.
+A row is marked Human modified only when a check or classification value differs from the AI initial value. Confirming without changes or reverting before confirmation counts as Human confirmed. Original reasons remain available for comparison. Pending human requires review. Evidence verification is retained in the full audit file only.
+In case examples, numbered highlights identify the relevant excerpts and checks. The excellent reply library warns before saving examples in a different language from the report.
 Check Effective sessions and Effective rate for current outcomes, including results released after review. Output repair counts sessions blocked for a repair review. The last columns retain broader repair traces, including quote location fixes. EC-TIME needs no quotes and shows N/A. The evidence rate excludes program decisions.
 Startup tests the saved model automatically when credentials are available or authentication is disabled. You can use the workspace while the connection check runs. After a failure, the app retries after 5 seconds and, if needed, again 10 seconds later. After three failed attempts, check your network and model settings and select Test connection. A fresh installation still needs your own key for authenticated services.
 Confirm all five verifies the saved conversation and all five judgments before showing success. If the workspace changed, reload it, check the current row and confirm again. If the response was lost, use Retry save to check the same submission.
@@ -21,7 +23,9 @@ The public EXE contains no API key. Existing model settings are retained. Busine
 `:`
 ${productVersion} — 双语报告与复核改进
 报告语言和原文翻译语种可分别选择中文或英文，历史判定不变。遇到缺译，请到「结果导出」点击「重试缺失项」，完成后重新生成并下载报告。优秀回复案例按报告语种引用。
-复核卡片合并相同理由，点击后可编辑。查看全部记录时各检核项纵向展示。
+复核卡片只显示一条理由，译文可用时跟随界面语种。直接点选结论即可改判，编辑理由不会切换结论。打开会话后按需自动翻译当前原文，缺译时原文仍可读。旧契约记录在复核页只读查看。
+仅当检核结论或归类值与 AI 初判不同时记为人工改判。确认未改值、仅改备注、改回原判后确认均为人工确认。可在明细中对照 AI 原始理由。显示“待人工处理”时请进入复核，证据核验明细保留在完整审计文件。
+报告案例用编号高亮对应的原文片段，并列出覆盖检核项。上传优秀回复时，若案例与报告语种不同，保存前会有提示。
 查看生效会话数和生效率时，已含人工处理后生效的会话。修复需复核只统计因输出修复而阻断的会话。表尾保留包含引文定位修复在内的修复留痕统计。回复时效等程序判定无需引文，显示不适用并排除在证据核验通过率分母之外。
 启动时自动测试本机已保存且凭据可用或无需鉴权的模型。连接测试在后台进行。首次失败后等待 5 秒重试，仍失败再等 10 秒重试。三次均失败时请检查网络和模型设置，点击“测试连接”。首次使用需要鉴权的服务仍需填写自己的密钥。
 确认五项后，工作台核对保存的会话及五项记录，再提示成功。版本冲突时，重新加载工作区并核对本条记录后再确认。若未收到可靠回执，点击“重试保存”核对同一笔提交。

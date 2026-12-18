@@ -7,7 +7,7 @@ import http from 'node:http';
 import {chromium} from 'playwright';
 import {sessionDisplayFields} from '../public/session-display-fields.mjs';
 import {rulePreparationFields} from '../public/admin-draft-fields.mjs';
-const releaseVersion=JSON.parse(await fs.readFile('package.json','utf8')).version;
+const releaseVersion=JSON.parse(await fs.readFile('package.json','utf8')).productVersion;
 const root=path.resolve('public'),out=path.resolve(process.env.VERIFY_I18N_OUTPUT||'../outputs/service01123-20261125/i18n');
 await fs.mkdir(out,{recursive:true});
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+decodeURI(req.url.split('?')[0]));if(!file.startsWith(root+path.sep))throw Error('outside');res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(await fs.readFile(file));}catch{res.statusCode=404;res.end('Not found');}});

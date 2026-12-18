@@ -86,6 +86,7 @@ let overlayEpoch=0,closingOverlay=false,finishOverlayClose=null,backdropPress=nu
 const searchKeys={'task-search':'taskQuery','review-search':'reviewQuery','catalog-search':'catalogQuery'};
 const ui={dataMode:'manual',page:'overview',period:'month',dashboardTaskId:INITIAL_TASK_ID,taskStatus:'全部',taskQuery:'',catalogQuery:'',reviewTaskId:INITIAL_TASK_ID,reviewStatus:'待确认',reviewQuery:'',selectedId:'',openRules:[],highlightedTurns:[],resultFilter:'全部',exportTaskId:INITIAL_TASK_ID,includePending:false,reportPeriod:'month',reportTaskId:INITIAL_TASK_ID};
 const workspace=createWorkspaceClient({structuralSharing:true,storage:{getItem:key=>localStorage.getItem(key)}});
+let readingTimer;
 const reasonTranslations=createReasonTranslationController({getToken:()=>workspace.token,onChange:()=>redrawLocalized()});
 const nativeMaterials=createNativeReviewMaterialController({api:businessExportApi,onChange:()=>redrawLocalized()});
 const adminDraftTranslations=createAdminDraftTranslationController({getToken:()=>workspace.token,onChange:()=>redrawLocalized()});
@@ -303,7 +304,13 @@ function render(){
   const visibleReview=reviewDisplayQueue.find(s=>s.id===ui.selectedId)||reviewDisplayQueue[0];
   const displaySessions=ui.page==='review'?(isInactiveTask(state.tasks.find(t=>t.id===ui.reviewTaskId))&&ui.historySessionFilter?reviewDisplayQueue.filter(s=>s.id===ui.historySessionFilter):[visibleReview,...reviewDisplayQueue.filter(s=>s.id!==visibleReview?.id)].filter(Boolean)):ui.page==='exports'?exportSessions(scoped(),ui):[];
   const taskFor=session=>state.tasks.find(task=>task.id===session.taskId);
-  const first=displaySessions[0];if(first)reasonTranslations.ensure(first,{task:taskFor(first)});
+  const readingId=document.querySelector('[data-reading-session]')?.dataset.readingSession;
+  clearTimeout(readingTimer);
+  if(ui.page==='review'&&readingId){
+    const row=state.sessions.find(item=>item.id===readingId);
+    if(row)readingTimer=setTimeout(()=>reasonTranslations.ensure(row,{reading:true}),350);
+  }
+  const first=state.sessions.find(s=>s.id===readingId)||displaySessions[0];if(first)reasonTranslations.ensure(first,{task:taskFor(first)});
   reasonTranslations.ensureNext(displaySessions.slice(1),{taskFor});
   const displayTasks=new Map(displaySessions.slice(0,8).map(session=>[session.taskId,taskFor(session)]));
   if(ui.page==='tasks'&&ui.taskDetailId)displayTasks.set(ui.taskDetailId,state.tasks.find(task=>task.id===ui.taskDetailId));
@@ -625,6 +632,8 @@ document.addEventListener('click',async event=>{
     if(action==='admin-draft-translation-retry'){adminDraftTranslations.ensure(dialog,{retry:true});return;}
     if(action==='native-material-retry'){const task=state.tasks.find(t=>t.id===button.dataset.task);if(task)await nativeMaterials.ensure(task,{retry:true});return;}
     if(action==='native-language-retry'){const session=state.sessions.find(s=>s.id===button.dataset.session),task=state.tasks.find(t=>t.id===session?.taskId);if(!session||!nativeReviewLanguage(task))return;await rawReviewTimer.flush();lockSaving(true);try{await businessExportApi(`/api/tasks/${encodeURIComponent(task.id)}/ai/retry-native-language`,{method:'POST',body:{sessionId:session.id}});adoptWorkspace(await workspace.refresh());}finally{lockSaving(false);}render();toast(getLocale()==='en'?'Native-language retry saved. Review the original and retry audit.':'冻结语种重试已保存，请核对结果与重试留痕。');return;}
+    if(action==='history-view-session'){ui.historySessionFilter=button.dataset.id;render();return;}
+    if(action==='reading-retry'){const row=state.sessions.find(item=>item.id===button.dataset.id);if(row)await reasonTranslations.ensure(row,{reading:true,retry:true});return;}
     if(action==='reason-translation-retry'){const session=button.dataset.session?state.sessions.find(s=>s.id===button.dataset.session):current();if(session)reasonTranslations.ensure(session,{retry:true,task:state.tasks.find(task=>task.id===session.taskId)});return;}
     if(action==='native-pilot-open'){openDialog({type:'native-pilot'});return;}
     if(action==='language-pick'){languageChoice=button.dataset.language;render();return;}
@@ -923,7 +932,7 @@ document.addEventListener('keydown',event=>{
  if(!typing&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&row&&/^[1-4]$/.test(event.key)){const button=row.querySelectorAll('[data-act="ec-inline-verdict"]')[Number(event.key)-1];if(button&&!button.disabled){event.preventDefault();button.click();}}
  if(event.ctrlKey&&event.key==='Enter'&&typing){const button=document.querySelector('[data-act="ec-inline-confirm"]');if(button&&!button.disabled){event.preventDefault();button.click();}}
 });
-const reviewShortcutHandler=createReviewShortcutHandler({getContext:()=>({page:ui.page,dialogOpen:Boolean(dialog||closingOverlay),saving,dirty:persistenceBlocked||workspace.hasPending||workspace.conflicted,composing:Boolean(composingInput),activeElement:document.activeElement,selectedId:ui.selectedId,queue:document.querySelector('.review-shell,.raw-review-shell')?reviewQueue(scoped(),ui):[]}),onNavigate:({sessionId})=>{const button=[...document.querySelectorAll('.session-item[data-act="select-session"]')].find(item=>item.dataset.id===sessionId);if(button){button.click();return true;}if(document.querySelector('.review-shell')){selectSession(sessionId);return true;}const select=document.getElementById('raw-review-session');if(select&&[...select.options].some(option=>option.value===sessionId)){select.value=sessionId;select.dispatchEvent(new Event('change',{bubbles:true}));return true;}return false;},onEdit:()=>{const control=firstReviewActionControl(document.querySelector('.review-page'),'edit');if(!control)return false;control.click();return true;},onConfirm:()=>{const control=firstReviewActionControl(document.querySelector('.review-page'),'confirm');if(!control)return false;control.click();return true;}});
+const reviewShortcutHandler=createReviewShortcutHandler({getContext:()=>({page:ui.page,dialogOpen:Boolean(dialog||closingOverlay),saving,dirty:persistenceBlocked||workspace.hasPending||workspace.conflicted,composing:Boolean(composingInput),activeElement:document.activeElement,selectedId:ui.selectedId,queue:!document.querySelector('.history-reading')&&document.querySelector('.review-shell,.raw-review-shell')?reviewQueue(scoped(),ui):[]}),onNavigate:({sessionId})=>{const button=[...document.querySelectorAll('.session-item[data-act="select-session"]')].find(item=>item.dataset.id===sessionId);if(button){button.click();return true;}if(document.querySelector('.review-shell')){selectSession(sessionId);return true;}const select=document.getElementById('raw-review-session');if(select&&[...select.options].some(option=>option.value===sessionId)){select.value=sessionId;select.dispatchEvent(new Event('change',{bubbles:true}));return true;}return false;},onEdit:()=>{const control=firstReviewActionControl(document.querySelector('.review-page'),'edit');if(!control)return false;control.click();return true;},onConfirm:()=>{const control=firstReviewActionControl(document.querySelector('.review-page'),'confirm');if(!control)return false;control.click();return true;}});
 document.addEventListener('keydown',event=>{if(ui.page==='review'&&!dialog&&!saving)rawInlineKeyboard(event);});
 document.addEventListener('keydown',reviewShortcutHandler);
 window.addEventListener('hashchange',()=>{if(saving||workspaceBackupManager.blocksNavigation)return;const route=location.hash.slice(1);if(navigation.some(n=>n[0]===route)){ui.page=route;closeDialog({immediate:true});render();}});
@@ -931,7 +940,7 @@ window.addEventListener('beforeunload',event=>{if(workspaceBackupManager.isBusy)
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',event=>{if(event.matches){cancelAllMotion();if(closingOverlay)finishOverlayClose?.();}});
 if(navigation.some(n=>n[0]===location.hash.slice(1)))ui.page=location.hash.slice(1);
 setLocale(getLocale());document.title=uiT('会话质检工作台');
-window.addEventListener('pagehide',()=>{adminDraftTranslations.stop();contentTranslations.stop();reasonTranslations.stop();nativeMaterials.stop();});
+window.addEventListener('pagehide',()=>{clearTimeout(readingTimer);adminDraftTranslations.stop();contentTranslations.stop();reasonTranslations.stop();nativeMaterials.stop();});
 setMode('manual');
 try{ui.modelConfig=await workspace.readModelConfig();}catch{ui.modelConfig={configured:false,keyConfigured:false,model:'Qwen-V36-27B'};}
 let factoryModelPoll;

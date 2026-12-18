@@ -17,7 +17,7 @@ import {buildPortable} from '../packaging/build-portable.mjs';
 import {businessTaskDialog} from '../public/business-dialogs.mjs';
 import {createBusinessState} from '../public/domain.mjs';
 import {createBusinessCatalog} from '../public/catalog.mjs';
-const releaseVersion=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8')).version;
+const releaseVersion=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8')).productVersion;
 
 const project=fileURLToPath(new URL('..',import.meta.url));
 const visible=markup=>markup.replace(/<[^>]*>/g,'');
@@ -109,7 +109,7 @@ test('program-only R16 staging preserves every raw runtime module and includes n
 
 test('release version and bilingual instructions define raw direct inspection, legacy drafts and all four golden metrics',async()=>{
  const {productVersion}=await import('../packaging/version.mjs');assert.equal(productVersion,releaseVersion);
- const pkg=JSON.parse(await fs.readFile(path.join(project,'package.json'),'utf8'));assert.equal(pkg.version,productVersion);
+ const pkg=JSON.parse(await fs.readFile(path.join(project,'package.json'),'utf8'));assert.equal(pkg.productVersion,productVersion);
  for(const text of [selfServiceGuide('en'),englishUsageGuide(productVersion),triageWorkflowGuide('en'),acceptanceChecklist('en')]){
   for(const phrase of ['Raw direct inspection','legacy','0.90','90%','FAIL recall','uncertainty','wrong original AI-final PASS','denominator'])assert.ok(text.toLowerCase().includes(phrase.toLowerCase()),phrase);
   assert.match(text,/no catalog seed/i);assert.match(text,/no.*sample/i);assert.match(text,/factoryReady=false/);

@@ -45,7 +45,7 @@ test('successful translations supplement the original audit and mismatched sourc
  try{
   await controller.ensure(row);assert.ok(reasonText(mixed,'en').includes(mixed));assert.match(reasonContent(mixed),/data-reason-status="failed"/);
   valid=true;await controller.ensure(row,{retry:true});assert.equal(reasonText(mixed,'en'),'The customer describes a damaged product.');
-  assert.match(reasonContent(mixed),/data-reason-status="translated"/);assert.ok(reasonContent(mixed).includes(mixed));assert.equal(JSON.stringify(row),before);
+  assert.match(reasonContent(mixed),/data-reason-status="translated"/);assert.ok(!reasonContent(mixed).includes(mixed));assert.equal(JSON.stringify(row),before);
  }finally{controller.stop();}
 });
 

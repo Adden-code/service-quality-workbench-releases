@@ -51,7 +51,7 @@ test('failed ecommerce rows translate classification explanations through frozen
  clearReasonTranslations();setLocale('en');const controller=createReasonTranslationController({client:api,autoPoll:false});
  try{
   await controller.ensure(s);assert.equal(requests.length,1);assert.deepEqual(requests[0].source,{kind:'session-display',taskId:'T',sessionId:'S'});
-  assert.match(classificationReviewForm(s),/One-star rating and a described product defect/);assert.match(classificationReviewForm(s),/Original AI explanation/);
+  assert.match(classificationReviewForm(s),/One-star rating and a described product defect/);assert.doesNotMatch(classificationReviewForm(s),/Original AI explanation/);
   assert.equal(JSON.stringify(s),before);
   clearReasonTranslations();const failed=createReasonTranslationController({client:{list:async()=>{throw Error('offline');}},autoPoll:false});await failed.ensure(s);
   assert.equal(reasonText(s.sceneCapabilities.outputs.ecommerceClassification.reason),'Original reason (Chinese): 评分为一星且描述产品缺陷。 [Translation unavailable — retry required]');

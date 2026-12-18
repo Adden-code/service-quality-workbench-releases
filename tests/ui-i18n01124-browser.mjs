@@ -9,7 +9,7 @@ import {sessionDisplayFields} from '../public/session-display-fields.mjs';
 import {clientBuild} from '../public/build-identity.mjs';
 
 const root=path.resolve('public'),out=path.resolve(process.env.VERIFY_I18N_OUTPUT||'../outputs/service01124-20261125/i18n');
-const version=JSON.parse(await fs.readFile('package.json','utf8')).version;
+const version=JSON.parse(await fs.readFile('package.json','utf8')).productVersion;
 await fs.mkdir(out,{recursive:true});
 const server=http.createServer(async(req,res)=>{try{
  const file=path.resolve(root,'.'+decodeURI(req.url.split('?')[0]));if(!file.startsWith(root+path.sep))throw Error('outside');

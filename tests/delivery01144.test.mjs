@@ -32,7 +32,7 @@ for(const language of ['zh','en']){
  test('01144 upload warnings distinguish content and report language '+language,()=>{
   const cases=[{comment:'Great service',reply:'Thank you for your review.'}];
   assert.equal(caseLanguageWarnings(cases,'en','en',language).length,0);
-  assert.equal(caseLanguageWarnings(cases,'zh','zh',language).length,1);
+  assert.equal(caseLanguageWarnings(cases,'zh','zh',language).length,2);
   assert.equal(caseLanguageWarnings(cases,'en','zh',language).length,1);
   assert.equal(caseLanguageWarnings(cases,'zh','en',language).length,2);
  });
@@ -97,11 +97,11 @@ for(const language of ['zh','en']){
   enrichment.translations={[record.id]:{comment:{status:'failed'},reply:{status:'same',text:reply}}};
   const before=JSON.stringify(snapshot),render=()=>buildSceneReportHtml(snapshot,enrichment,{language});
   const html=render(),card=html.match(/<article class="case error-case">([\s\S]*?)<\/article>/)?.[0];
-  assert.ok(card.includes(raw));assert.ok(card.includes(reply));assert.ok(card.includes('this is the original'));
-  assert.match(card,en?/Quotes and covered rules/:/引文与对应规则/);
+  assert.ok(card.includes(raw));assert.ok(card.replace(/<sup.*?<\/sup>|<[^>]+>/g,'').includes(reply));assert.equal(card.split('this is the original').length,2);assert.match(card,/<mark [^>]*>this is the original<\/mark>/);
+  assert.match(card,en?/Covered checks/:/覆盖检核项/);
   assert.doesNotMatch(html,/ec-target-calibration|cluster-audit|curated_same_rule_synonym|Original labels and merge audit|原始标签与合并依据/i);
   assert.match(html,en?/Retry missing items/:/重试缺失项/);
-  assert.equal(JSON.stringify(snapshot),before);record.raw22[8]='';assert.match(render(),en?/Comment：N\/A/:/评价：N\/A/);
+  assert.equal(JSON.stringify(snapshot),before);record.raw22[8]='';assert.match(render(),en?/Comment：N\/A/:/评价：未提供/);
  });
 }
 
@@ -119,4 +119,27 @@ test('01144 do not expose serialized fields, internal flags or merge bookkeeping
   assert.doesNotMatch(output,/[{}]|["']\s*:|EC-STEPS|ruleId|vocKind|strong-negative|curated_same_rule_synonym/);
   assert.match(output,/Check the instructions/);
  }
+});
+
+test('v81 Chinese generated text localizes verdicts and preserves URLs and usernames',()=>{
+ const output=businessProse('即构成FAIL；Pass/NA，判为FAIL，https://a.com/FAIL @PASS；不符合 ec-target-calibration-v2 标准');
+ assert.match(output,/判定不通过/);assert.match(output,/通过\/不适用/);assert.ok(output.includes('https://a.com/FAIL @PASS'));
+ assert.doesNotMatch(output,/calibration|构成FAIL|判为FAIL/);
+});
+test('v81 report language warning is visible even if default dropdown would override an English case',()=>{
+ const cases=[{language:'en',comment:'Great service.',reply:'We are pleased that you enjoyed it.'}];
+ assert.match(caseLanguageWarnings(cases,'zh','zh','zh').join(' '),/当前报告语种为中文/);
+ assert.equal(caseLanguageWarnings(cases,'en','en','en').length,0);
+});
+for(const language of ['en','zh'])test('v81 '+language+' overlapping Arabic quotes are highlighted in place, with distinct rule coverage',()=>{
+ const {snapshot,enrichment}=sceneReportFixture('ecommerce',2),record=snapshot.records[0],audit=snapshot.sceneAudit[0];
+ record.raw22[9]='أهلا وسهلا صديقي <script> https://example.org/'+('ab'.repeat(400));
+ for(const [i,quote] of [[1,'أهلا وسهلا'],[2,'وسهلا صديقي']]){
+  record.final[i].verdict='不符合';audit.ai[i].evidenceQuotes=[{turnId:2,quote}];
+ }
+ const html=buildSceneReportHtml(snapshot,enrichment,{language});
+ const card=html.match(/<article class="case error-case">([\s\S]*?)<\/article>/)?.[0];
+ assert.match(card,/<mark [^>]*>أهلا وسهلا صديقي<\/mark>/);
+ assert.match(card,/dir="auto"/);assert.equal(card.split('وسهلا').length,2);
+ assert.match(card,/&lt;script&gt;/);assert.doesNotMatch(html,/亮点点评|Highlight commentary|Highlights \(model assisted\)|analysis pending|actions are pending|clustering is pending/i);
 });

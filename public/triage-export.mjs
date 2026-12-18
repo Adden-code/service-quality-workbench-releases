@@ -48,6 +48,7 @@ export function ecResultSourceLabel(record,language='zh'){
   if(routing.processedUnknown)return language==='en'?'Processed; still undetermined':'已处理，结论仍无法判定';
   if(routing.status==='NOT_RUN'&&!routing.needsReview&&!routing.resultSource)return language==='en'?'No result yet':'尚无结果';
   const source=routing.needsReview?'pending_human':routing.resultSource;
+  if(language==='zh'&&source==='pending_human')return '待人工处理';
   if(language==='zh'&&['ai','ai_final'].includes(source))return 'AI 终局';
   return resultSourceLabel(source,language);
 }

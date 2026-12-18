@@ -149,7 +149,7 @@ export async function createTranslationJobs({dataDir,store,modelConfig,client,tr
         // Session-display explanations can mix existing English and untranslated
         // prose. Keep the frozen full source, but never send known English back
         // to a model, even if an older translation cache/attempt failed.
-        if(job.source.kind==='session-display'&&job.targetLang==='en'&&verifiedEnglishProse(item.text)){const value={id:item.id,translation:item.text,isTargetLanguage:true,detectedLanguage:'en'};cached.set(item.id,validateOutput({items:[value]},{targetLang:job.targetLang,items:[item]}).items[0]);continue;}
+        if(['session-display','review-reading'].includes(job.source.kind)&&job.targetLang==='en'&&verifiedEnglishProse(item.text)){const value={id:item.id,translation:item.text,isTargetLanguage:true,detectedLanguage:'en'};cached.set(item.id,validateOutput({items:[value]},{targetLang:job.targetLang,items:[item]}).items[0]);continue;}
         const value=await files.cache(prepared.segments.get(item.id).key);if(value){try{const validated=validateOutput({items:[{...value,id:item.id}]},{targetLang:job.targetLang,items:[item]});cached.set(item.id,validated.items[0]);}catch(error){if(error.code!=='INVALID_OUTPUT')throw error;}}}
        const result=await completeTranslationItems({
         input,accepted:cached,previousCode:job.source.kind==='report'?unit.history.at(-1)?.errorCode:null,

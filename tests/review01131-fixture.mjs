@@ -9,9 +9,9 @@ import {parseEcommerceFile} from '../public/ecommerce-input.mjs';
 import {inlineDrafts} from '../public/ecommerce-inline-review.mjs';
 
 export const REVIEW_AT='2026-12-01T09:00:00+08:00';
-export async function reviewFixture01131({rating=5,status='completed'}={}){
+export async function reviewFixture01131({rating=5,status='completed',comment='Synthetic product review'}={}){
  const raw=Array(22).fill('');
- Object.assign(raw,{0:'SYNTHETIC-01131',8:'Synthetic product review',9:'Synthetic agent response',10:String(rating),11:'Synthetic agent',12:'2026-11-30 09:00:00',13:'2026-11-30 10:00:00'});
+ Object.assign(raw,{0:'SYNTHETIC-01131',8:comment,9:'Synthetic agent response',10:String(rating),11:'Synthetic agent',12:'2026-11-30 09:00:00',13:'2026-11-30 10:00:00'});
  const bytes=await workbook([{name:'Sheet4',headers:[...EC_HEADERS],rows:[Array(22).fill(''),raw]}]);
  const parsed=await parseEcommerceFile({name:'synthetic-review01131.xlsx',size:bytes.length,arrayBuffer:async()=>bytes});
  assert.equal(parsed.valid,true);

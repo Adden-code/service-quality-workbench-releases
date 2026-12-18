@@ -2,7 +2,7 @@ import {needsReportTranslation} from '../public/report-language-choice.mjs';
 import {createHash} from 'node:crypto';
 import {getTaskBasis} from '../public/task-basis.mjs';
 import {findScenario} from '../public/scenarios.mjs';
-import {sessionDisplayFields} from '../public/session-display-fields.mjs';
+import {sessionDisplayFields,reviewReadingFields} from '../public/session-display-fields.mjs';
 import {rulePreparationFields,sceneDraftFields} from '../public/admin-draft-fields.mjs';
 import {rulePreparationId} from './admin-draft-store.mjs';
 
@@ -15,7 +15,7 @@ export const translationHash=value=>createHash('sha256').update(typeof value==='
 export function translationJobId(id){if(typeof id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(id))throw new TranslationJobError('翻译任务标识无效。');return id;}
 const validToken=value=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=200&&!/[\p{Cc}]/u.test(value);
 export function translationSource(source){
- const shapes={'rule-preparation':['kind','preparationId'],'scene-draft':['kind','draftId','revision'],'session-display':['kind','taskId','sessionId'],session:['kind','taskId','sessionId'],task:['kind','taskId'],rule:['kind','id','version'],policy:['kind','id','version'],catalog:['kind','section'],scenario:['kind','id'],report:['kind','jobId']};
+ const shapes={'rule-preparation':['kind','preparationId'],'scene-draft':['kind','draftId','revision'],'review-reading':['kind','taskId','sessionId'],'session-display':['kind','taskId','sessionId'],session:['kind','taskId','sessionId'],task:['kind','taskId'],rule:['kind','id','version'],policy:['kind','id','version'],catalog:['kind','section'],scenario:['kind','id'],report:['kind','jobId']};
  const keys=plain(source)&&Object.hasOwn(shapes,source.kind)?shapes[source.kind]:null;
  if(!keys||Object.keys(source).length!==keys.length||!keys.every(key=>Object.hasOwn(source,key)&&validToken(source[key])))throw new TranslationJobError('翻译来源选择器无效，不接受自定义文本或额外字段。');
  if(source.kind==='catalog'&&!['rules','policies'].includes(source.section))throw new TranslationJobError('翻译目录范围无效。');
@@ -78,11 +78,11 @@ export async function freezeTranslationSource({source,store,reportJobs,collectRe
    if(!draft?.preparation)throw new TranslationJobError('AI场景草稿来源不存在。',404);
    if(String(draft.revision)!==source.revision)throw new TranslationJobError('场景草稿已修改，请保存并刷新英文预览。',409);
    sourceRevision=draft.revision;fields=validateFields(sceneDraftFields(draft));data={draft:pick(draft,['id','revision','sceneId','status']),preparation:{at:draft.preparation.at,model:pick(draft.preparation.model,['modelId','modelFingerprint']),source:pick(draft.preparation.source?.source,['sha256'])}};
-  }else if(source.kind==='session-display'){
+  }else if(source.kind==='session-display'||source.kind==='review-reading'){
    const task=state.tasks?.find(item=>item.id===source.taskId),session=state.sessions?.find(item=>item.taskId===source.taskId&&item.id===source.sessionId);
    if(!task||!session)throw new TranslationJobError('翻译来源会话不存在或不属于当前任务。',404);
-   if(task.executionSnapshot?.languageExecution)throw new TranslationJobError('Native explanations are displayed directly in the frozen task language; display translation is not applicable.',409);
-   fields=validateFields(sessionDisplayFields(session,task));data={task:pick(task,['id']),session:pick(session,['id','taskId'])};
+   if(source.kind==='session-display'&&task.executionSnapshot?.languageExecution)throw new TranslationJobError('Native explanations are displayed directly in the frozen task language; display translation is not applicable.',409);
+   fields=validateFields(source.kind==='review-reading'?reviewReadingFields(session):sessionDisplayFields(session,task));data={task:pick(task,['id']),session:pick(session,['id','taskId'])};
   }else if(source.kind==='session'||source.kind==='task'){
    const task=state.tasks?.find(item=>item.id===source.taskId);if(!task)throw new TranslationJobError('翻译来源任务不存在。',404);
    const sessions=(state.sessions||[]).filter(item=>item.taskId===task.id&&(source.kind==='task'||item.id===source.sessionId));if(source.kind==='session'&&sessions.length!==1)throw new TranslationJobError('翻译来源会话不存在或不属于当前任务。',404);

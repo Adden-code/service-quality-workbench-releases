@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const moduleUrl=new URL('../packaging/build-portable.mjs',import.meta.url);
-const releaseVersion=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8')).version;
+const releaseVersion=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8')).productVersion;
 test('portable allowlist includes only required runtime modules with no developer startup scripts',async()=>{
  assert.ok(existsSync(moduleUrl),'缺少便携打包模块');const{portableFiles,portableModules}=await import(moduleUrl);
  for(const name of ['server.mjs','server/ecommerce-engine.mjs','server/ecommerce-comparison.mjs','server/ecommerce-comparison-wire.mjs','server/workflow-traces.mjs','server/spring-ai-bridge.mjs','packaging/portable-runtime.mjs','packaging/portable-launch.mjs','packaging/version.mjs'])assert.ok(portableFiles.includes(name),`缺少运行模块 ${name}`);
@@ -17,10 +17,10 @@ test('portable allowlist includes only required runtime modules with no develope
 test('business package product version is shared without changing the control schema',async()=>{
  const packageJson=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8'));
  const {portableVersion}=await import(moduleUrl);
- assert.match(packageJson.version,/^\d+\.\d+\.\d+$/);assert.equal(portableVersion,packageJson.version);
+ assert.match(packageJson.version,/^\d+\.\d+\.\d+$/);assert.equal(portableVersion,packageJson.productVersion);
  const versionUrl=new URL('../packaging/version.mjs',import.meta.url);
  assert.ok(existsSync(versionUrl),'产品版本应有共享来源');
- const {productVersion}=await import(versionUrl);assert.equal(productVersion,packageJson.version);
+ const {productVersion}=await import(versionUrl);assert.equal(productVersion,packageJson.productVersion);
 });
 
 test('every local server dependency is in the portable allowlist',async()=>{

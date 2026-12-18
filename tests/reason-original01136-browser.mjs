@@ -18,7 +18,7 @@ const server=http.createServer(async(req,res)=>{try{
 }catch{res.statusCode=404;res.end('Not found');}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'C:/Users/42910/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe'});
-const fixture=reviewFixture('ecommerce'),mixed='The customer describes a product defect: “สินค้าชำรุด”.',version=JSON.parse(await fs.readFile('package.json','utf8')).version;
+const fixture=reviewFixture('ecommerce'),mixed='The customer describes a product defect: “สินค้าชำรุด”.',version=JSON.parse(await fs.readFile('package.json','utf8')).productVersion;
 fixture.state.sessions=fixture.state.sessions.slice(0,1);const row=fixture.state.sessions[0],task=fixture.state.tasks[0];task.sessionIds=[row.id];
 row.sceneCapabilities.outputs.ecommerceClassification.reason=mixed;
 row.aiResults=row.expectedRuleIds.map(ruleId=>({ruleId,reason:mixed,verdict:'不符合',evidence:[1],referenceIds:[],confidence:.9}));

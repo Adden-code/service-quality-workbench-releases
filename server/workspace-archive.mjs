@@ -39,7 +39,7 @@ export function decodeWorkspaceArchive(input){
  if(bytes.length<12||!bytes.subarray(0,8).equals(MAGIC))fail('请选择工作台生成的 .sqwb 备份文件。');
  const size=bytes.readUInt32BE(8);if(size<2||size>MAX_MANIFEST||12+size>bytes.length)fail('备份目录长度无效或文件不完整。');
  let manifest;try{manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(12,12+size)));}catch{fail('备份目录损坏。');}
- if(manifest?.format!=='service-quality-workspace'||manifest.version!==1||!/^\d+\.\d+\.\d+$/.test(manifest.appVersion)||!Number.isFinite(Date.parse(manifest.createdAt))||!Array.isArray(manifest.files)||manifest.files.length<1||manifest.files.length>MAX_FILES)fail('备份版本或目录不受支持。');
+ if(manifest?.format!=='service-quality-workspace'||manifest.version!==1||!/^(?:\d+\.\d+\.\d+|v[1-9]\d*)$/.test(manifest.appVersion)||!Number.isFinite(Date.parse(manifest.createdAt))||!Array.isArray(manifest.files)||manifest.files.length<1||manifest.files.length>MAX_FILES)fail('备份版本或目录不受支持。');
  const files=new Map(),names=new Set();let offset=12+size,totalBytes=0;
  for(const entry of manifest.files){
   validateBackupPath(entry?.path);const folded=entry.path.toLowerCase();

@@ -56,7 +56,7 @@ export function renderEcReportVoc({snapshot,enrichment={},T=value=>value,L=(zh,e
  html+=summary.positive.length?table([L('原会话ID','Source conversation ID'),L('用户评价原文','Customer review — Original'),L('译文','Translation')],summary.positive.map(item=>[sourceId(item),item.original,translated(item)])):note(L('本批没有已归类的正面声音。','No classified positive feedback in this batch.'),'voc-empty');
  html+='</div><div class="voc-negative"><h3>'+escape(negativeTitle)+' · '+counts.negative+'</h3>';
  html+=summary.negative.length?table([L('原会话ID','Source conversation ID'),L('声音分类','Voice category'),L('痛点 / 态度','Pain point / attitude'),L('用户评价原文','Customer review — Original'),L('译文','Translation')],summary.negative.map(item=>{
-  const strong=item.classification.vocKind==='strong-negative',scene=strong?L('强烈负面情绪','Strong negative sentiment'):item.analysis?reportVocSceneLabel(item.analysis.scene,language,T):L('实质问题（分析待补充）','Substantive issue (analysis pending)');
+  const strong=item.classification.vocKind==='strong-negative',scene=strong?L('强烈负面情绪','Strong negative sentiment'):item.analysis?reportVocSceneLabel(item.analysis.scene,language,T):L('实质问题（分析待补充）','Substantive issue (details unavailable)');
   const insight=strong?L('明确负面态度，不归具体问题类型。','Clear negative attitude; no specific issue category is assigned.'):item.analysis?T(item.analysis.painPoint):L('痛点分析尚未取得，保留原声供复核。','Pain-point analysis is unavailable; the original is retained for review.');
   return[sourceId(item),scene,insight,item.original,translated(item)];
  })):note(L('本批没有已归类的负面声音。','No classified negative feedback in this batch.'),'voc-empty');

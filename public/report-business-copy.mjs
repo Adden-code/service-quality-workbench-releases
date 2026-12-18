@@ -18,6 +18,9 @@ const visibleValues=value=>Array.isArray(value)?value.flatMap(visibleValues):val
  :typeof value==='string'?[value]:[];
 function clean(text,en){
  const i=Number(en);
+ if(!en)text=text.replace(/(?:即构成|判定为|判为)\s*fail\b/gi,'判定不通过')
+  .replace(/\b(?:pass|fail|na|n\/a|undetermined|not_run)\b/gi,key=>({pass:'通过',fail:'不通过',na:'不适用','n/a':'不适用',undetermined:'无法判定',not_run:'未执行'})[key.toLowerCase()]);
+ text=text.replace(/原始标签与合并依据|同一检核规则内的明确同义词表|Original labels and merge audit/gi,'');
  return text.replace(/["'](?:[a-zA-Z][\w.-]*)["']\s*:\s*/g,'')
   .replace(/\b(?:curated_same_rule_synonym|unicode_whitespace_punctuation)\b/g,'')
   .replace(/\bEC-(TIME|TEXT|TARGET|STEPS|PRIVACY)(?:-[a-z0-9]+)*\b/gi,(_,id)=>checks[id.toUpperCase()][i])

@@ -79,7 +79,7 @@ function excellentCasesHtml(snapshot,enrichment){
   if(!cases.length)return note(`暂无已完成的优秀案例点评。最终严格全部通过且为好评正向的候选共${candidates.length}条；未生成点评时不补造案例。`,'warning');
   return `${cases.length<5?note(`当前已完成${cases.length}条优秀案例，少于5条，按实际结果展示。`):''}${cases.map((item,index)=>{
     const record=byId.get(item.id);
-    return `<article class="case good-case"><div class="case-head"><span class="case-index">${index+1}</span><h3>原表行 ${e(record.sourceRow)} · 好评正向</h3></div>${caseText(record,enrichment,snapshot.targetLang)}<h4>亮点点评（模型辅助）</h4><p>${e(item.commentary)}</p><blockquote>${e(item.quote)}</blockquote></article>`;
+    return `<article class="case good-case"><div class="case-head"><span class="case-index">${index+1}</span><h3>原表行 ${e(record.sourceRow)} · 好评正向</h3></div>${caseText(record,enrichment,snapshot.targetLang)}</article>`;
   }).join('')}`;
 }
 function reasonClusters(snapshot,enrichment){

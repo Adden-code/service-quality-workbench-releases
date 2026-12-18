@@ -2,6 +2,7 @@ import {RATING_LINKED_CLASSIFICATION_POLICY,classificationRating,projectRatingCl
 import {hasCompletedAI} from './session-result-availability.mjs';
 import {hasUnverifiedEvidence} from './evidence-status.mjs';
 import {nativeLanguageIssue} from './native-language-validation.mjs';
+import {classificationPairs} from './ec-comparison.mjs';
 import {classificationReviewed,classificationChanged,classificationNeedsJudgment,requiresEcommerceClassification} from './ecommerce-classification-review.mjs';
 
 // Version 3 is frozen only on new tasks. Historical version 1/2 snapshots retain
@@ -21,6 +22,13 @@ export function classificationBlocksDefault(session){
  return Boolean(requiresEcommerceClassification(session)&&(!classification||classification.status!=='completed'||!classification.value||(session.classificationReviewPolicy===RATING_LINKED_CLASSIFICATION_POLICY&&!validRatingClassification(projectRatingClassification(classification.value,classificationRating(session)),classificationRating(session)))||requiresReview(classification)||hasUnverifiedEvidence(classification)||nativeLanguageIssue(classification)));
 }
 export function hasHumanChanges(session){
+ // Current verdicts, not the existence of an edit/history entry, determine EC provenance.
+ // Historical edits stay in the audit. Filling a missing AI result isn't reversing one.
+ if(session.ecommerce){
+  const drafts=session.review?.drafts||{};
+  return (session.aiResults||[]).some(({ruleId,verdict})=>verdict&&explicitHuman(drafts[ruleId])&&drafts[ruleId].verdict!==verdict)
+   || classificationPairs(session).some(field=>field.changed);
+ }
  return Boolean(classificationChanged(session)||Object.values(session.review?.drafts||{}).some(explicitHuman)||session.review?.history?.some(h=>h.ruleId&&explicitHuman(h.after)));
 }
 /** Actual hard gates, independent of calibration, confidence or PASS/FAIL. */

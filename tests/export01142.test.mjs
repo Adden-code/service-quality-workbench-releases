@@ -44,7 +44,7 @@ for(const language of ['en','zh']){
   const plain=await exportDetails(before),sheets=await exportDetails(snap(changed));
   const [main,guide]=Object.values(sheets);assert.deepEqual(Object.keys(sheets),[L('检核明细','Inspection details'),L('字段说明','Field Guide')]);
   assert.equal(main.length,2);assert.equal(guide.length,main[0].length+1);
-  assert.equal(main[0].length,24+3+2+16+5);
+  assert.equal(main[0].length,24+3+2+16+4);
   assert.equal(main[1][23],'=KEEP()');assert.equal(main[0][23],'Extra');
   assert.ok(guide.some(r=>r.includes('展示商品ID')&&r.includes('productId')));
   const first=L('AI初判','AI initial'),current=L('现行结论','Current'),name=L('文本质量','Text quality');
@@ -158,3 +158,52 @@ test('01142 compact export also works for a pre-23 source without a configured s
  assert.equal(main.length,2);assert.equal(guide.length,main[0].length+1);
  assert.equal(find(main,'质检任务ID'),f.state.tasks[0].id);
 });
+
+import {reopenReview} from '../public/domain.mjs';
+import {finalReviewSource,defaultEffectiveBlockers,requiresHumanReview} from '../public/ai-triage.mjs';
+import {inlineEcommerceView} from '../public/ecommerce-inline-review.mjs';
+
+for(const language of ['zh','en']){
+ const L=(a,b)=>language==='en'?b:a;
+ const cols=async state=>Object.values(await readXlsx(await exportsUI.buildEcDetailsXlsx(snap(state),{},{language})))[0];
+ test('v81 '+language+' source tracks actual values, never past clicks, reverted drafts or reason-only edits',async()=>{
+  const {state,s}=await sample(),initial=s.aiResults.find(r=>r.ruleId==='EC-PRIVACY');
+  const check=async (current,changed)=>{
+   const [r]=current.sessions;
+   assert.equal(finalReviewSource(r),changed?'human_changed':'human_confirmed');
+   const main=await cols(current);
+   assert.equal(find(main,L('结果来源','Result source')),changed?L('人工改判','Human modified'):L('人工确认','Human confirmed'));
+   assert.ok(find(main,L('AI原始理由摘要','Original AI reason summary')).includes(initial.reason));
+   assert.equal(find(main,L('回复内容合规 · 现行结论','Reply compliance · Current')),changed?'Fail':'Pass');
+   const audit=await readXlsx(await buildBusinessDeliveryXlsx(snap(current),{},{language}));
+   assert.equal(audit[L('判定来源与分流','Result provenance')][1][2],find(main,L('结果来源','Result source')));
+  };
+  await check(saveInlineEcommerce(state,s.id,{},when,{confirm:true}),false);
+  await check(saveInlineEcommerce(state,s.id,{'EC-PRIVACY':{...initial,reason:'Edited note only'}},when,{confirm:true}),false);
+  const changed=saveInlineEcommerce(state,s.id,{'EC-PRIVACY':{verdict:'不符合',reason:'Human finding'}},when,{confirm:true});
+  await check(changed,true);
+  const reopened=reopenReview(changed,s.id,when);
+  const restored=saveInlineEcommerce(reopened,s.id,{'EC-PRIVACY':initial},when,{confirm:true});
+  await check(restored,false);
+  assert.ok(restored.sessions[0].review.history.some(h=>h.after?.reason==='Human finding'));
+  assert.equal(finalReviewSource(s),'ai_initial_effective');
+ });
+ test('v81 '+language+' program timing without quote vs explicit unverified evidence',async()=>{
+  const {state,s}=await sample();
+  const timing=s.aiResults.find(r=>r.ruleId==='EC-TIME');
+  delete timing.evidenceValidation;delete timing.evidenceQuotes;
+  timing.timeFacts={outcome:'pass',elapsedMs:3000,thresholdHours:24};
+  assert.deepEqual(defaultEffectiveBlockers(s),[]);
+  assert.equal(finalReviewSource(s),'ai_initial_effective');
+  assert.ok(!((await cols(state))[0].includes(L('证据核验状态','Evidence verification status'))));
+  s.aiResults.find(r=>r.ruleId==='EC-TARGET').evidenceValidation={status:'unverified'};
+  assert.equal(requiresHumanReview(s),true);
+  assert.equal(finalReviewSource(s),null);
+  assert.equal(find(await cols(state),L('结果来源','Result source')),L('待人工处理','Pending human'));
+  const audit=await readXlsx(await buildBusinessDeliveryXlsx(snap(state),{},{language}));
+  assert.ok(audit[L('证据核验明细','Evidence verification')].some(r=>r[2]==='EC-TARGET'&&r[3]===L('未核验','Unverified')));
+  setLocale(language);
+  const card=inlineEcommerceView(state,s,{});
+  assert.doesNotMatch(card,/evidence-unverified|Evidence unverified|依据未核验|>Change<|>改判</);
+ });
+}

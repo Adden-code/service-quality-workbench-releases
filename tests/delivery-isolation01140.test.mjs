@@ -38,8 +38,8 @@ for(const lang of ['zh','en'])for(const engine of ['ecommerce','consultation']){
   const detail=Object.values(sheets)[0],label=lang==='en'?'Translation needed':'待补译';
   assert.match(html,/Produk &lt;sintetis&gt; belum sampai &amp; resi kosong\./);
   assert.ok(html.includes(label));
-  assert.ok(html.includes(lang==='en'?'Quote 1 ·':'引文 1 ·'));
-  assert.ok(html.includes(lang==='en'?'Covered rules':'覆盖规则'));assert.ok(!html.includes('<sintetis>'));
+  assert.ok(html.includes(lang==='en'?'Quote 1 (':'引文 1 ('));
+  if(ec)assert.ok(html.includes(lang==='en'?'Covered checks':'覆盖检核项'));assert.ok(!html.includes('<sintetis>'));
   const marked=detail.slice(2).flat().filter(value=>String(value).includes(label));
   assert.equal(marked.length,1,JSON.stringify(detail[2]));
   assert.ok(marked[0].includes(original));

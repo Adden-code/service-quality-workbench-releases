@@ -25,7 +25,7 @@ test('consultation HTML dispatch preserves legacy reports while rendering consul
 test('consultation analysis missingness stays visible and never becomes zero negative voices or zero VOC',async()=>{
   const {buildConsultationReportHtml}=await implementation(),{snapshot}=consultationReportFixture(),html=buildConsultationReportHtml(snapshot,{});
   assert.ok(html.includes('会话分析尚未完成5条'));assert.ok(html.includes('VOC范围尚有5条待分析确认'));
-  assert.ok(html.includes('改进方向尚未生成'));assert.ok(!html.includes('暂无负面原声'));assert.ok(!html.includes('没有用户痛点'));
+  assert.ok(html.includes('暂缺改进建议'));assert.ok(!html.includes('暂无负面原声'));assert.ok(!html.includes('没有用户痛点'));
   assert.ok(!html.includes('极端超时'));assert.ok(!html.includes('优秀案例'));
 });
 test('consultation VOC trusts only completed in-scope analysis and counts distinct real record IDs',async()=>{

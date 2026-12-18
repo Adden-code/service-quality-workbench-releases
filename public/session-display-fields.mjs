@@ -21,3 +21,16 @@ export function sessionDisplayEntries(session,task){
  return fields;
 }
 export function sessionDisplayFields(session,task){return sessionDisplayEntries(session,task).map(({id,text})=>({id,text}));}
+
+// This separate, session-scoped projection is for reading only. No audit history,
+// hidden notes, model inputs or browser-supplied text is included.
+export function reviewReadingFields(session){
+ const fields=[];
+ const add=(id,text)=>{if(typeof text==='string'&&text.trim())fields.push({id,text});};
+ if(session.rawTranscript)add('transcript',session.rawTranscript.text);
+ else (session.turns||[]).forEach((turn,i)=>add('turns.'+i,turn.text));
+ for(const [rule,draft] of Object.entries(session.review?.drafts||{})){
+  if(draft?.source!=='AI接受'&&draft?.reason!==session.aiResults?.find(ai=>ai.ruleId===rule)?.reason)add('review.'+rule,draft?.reason);
+ }
+ return fields;
+}

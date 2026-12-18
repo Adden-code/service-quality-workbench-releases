@@ -36,7 +36,7 @@ function fixture(rows,configured=false,calibrated=false){
 const snapshotOf=state=>createBusinessDeliverySnapshot(state,{taskId:state.tasks[0].id,now});
 const change=(state,id)=>saveReview(state,id,{ruleId:'EC-TEXT',verdict:'不符合',reason:'Synthetic correction',evidence:[1],referenceIds:[]},now);
 const expected={
- zh:{ai_initial_effective:'AI初判生效（未确认）',ai:'AI 终局',human_confirmed:'人工确认',human_changed:'人工改判',pending:'待人工'},
+ zh:{ai_initial_effective:'AI初判生效（未确认）',ai:'AI 终局',human_confirmed:'人工确认',human_changed:'人工改判',pending:'待人工处理'},
  en:{ai_initial_effective:'AI initial effective (unconfirmed)',ai:'AI final',human_confirmed:'Human confirmed',human_changed:'Human modified',pending:'Pending human'}
 };
 async function verifyExport(snapshot,state,language){

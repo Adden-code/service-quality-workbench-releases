@@ -14,7 +14,10 @@ export function caseLanguageWarnings(cases,choice,reportLanguage,language){
   const detected=likelyLanguage(value);return detected&&detected!==chosen(item);
  })).length;
  if(mismatch)messages.push(en?`The text in ${mismatch} case(s) appears to be in a different language from your selection. Check the comment and reply.`:`有 ${mismatch} 条案例的评价或回复与所选语种不一致，请核对。`);
- if(cases.some(item=>chosen(item)!==reportLanguage))messages.push(en?`The current report language is ${label}. Cases in other languages will not be used in this report.`:`当前报告语种为${label}，其他语种的案例不会在本报告引用。`);
+ const otherLanguage=cases.some(item=>chosen(item)!==reportLanguage||
+   item.language&&item.language!==reportLanguage||
+   [item.comment,item.reply].some(value=>{const detected=likelyLanguage(value);return detected&&detected!==reportLanguage;}));
+ if(otherLanguage)messages.push(en?`The current report language is ${label}. Cases in other languages will not be used in this report.`:`当前报告语种为${label}，如按其他语种保存，该语种案例不会在本报告引用。`);
  return messages;
 }
 export async function openExcellentCaseLibrary({token,language='zh',reportLanguage=language,onSaved=()=>{},fetchImpl=globalThis.fetch,document=globalThis.document}={}){
