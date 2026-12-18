@@ -10,7 +10,7 @@ test('consultation HTML uses six required sections and dynamic frozen dimensions
   for(const id of ['quality-overview','product-quality','dimension-results','typical-cases','issue-clusters','voice-of-customer'])assert.ok(html.includes(`id="${id}"`),id);
   assert.equal((html.match(/class="report-section"/g)||[]).length,6);
   for(const category of ['沟通规范','需求承接','公开合规'])assert.ok(html.includes(category));
-  assert.ok(html.includes('原表历史人工结论映射未配置'));assert.ok(html.includes('NA 1条'));assert.ok(html.includes('待判定2条'));assert.ok(html.includes('质量分母 2条'));
+  assert.ok(html.includes('原表历史人工结论映射未配置'));assert.ok(html.includes('不适用 1条'));assert.ok(html.includes('待判定2条'));assert.ok(html.includes('质量分母 2条'));
   assert.ok(html.includes('任务默认产品'));assert.ok(html.includes('原表列'));assert.ok(html.includes('未提供'));
   assert.ok(!html.includes('优秀案例'));assert.ok(!html.includes('五大检核项'));assert.ok(!html.includes('连续自然小时'));
 });
@@ -46,7 +46,7 @@ test('consultation report escapes source and model text and requires no external
 test('consultation zero denominator displays NA and pending without inventing a rate',async()=>{
   const {buildConsultationReportHtml}=await implementation(),{snapshot}=consultationReportFixture();snapshot.metrics={...snapshot.metrics,passed:0,failed:0,na:2,pending:3,determinate:0,passRate:null};
   const html=buildConsultationReportHtml(snapshot,{});
-  assert.ok(html.includes('暂无可判定质量结论'));assert.ok(html.includes('NA 2条'));assert.ok(html.includes('待判定3条'));assert.ok(!html.includes('整体通过率100%'));
+  assert.ok(html.includes('暂无可判定质量结论'));assert.ok(html.includes('不适用 2条'));assert.ok(html.includes('待判定3条'));assert.ok(!html.includes('整体通过率100%'));
 });
 
 test('consultation case reasons format duration units without changing reference IDs or inventing an extreme-time ranking',async()=>{

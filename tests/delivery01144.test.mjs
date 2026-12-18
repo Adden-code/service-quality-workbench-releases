@@ -143,3 +143,10 @@ for(const language of ['en','zh'])test('v81 '+language+' overlapping Arabic quot
  assert.match(card,/dir="auto"/);assert.equal(card.split('وسهلا').length,2);
  assert.match(card,/&lt;script&gt;/);assert.doesNotMatch(html,/亮点点评|Highlight commentary|Highlights \(model assisted\)|analysis pending|actions are pending|clustering is pending/i);
 });
+
+test('v81 Chinese consultation report uses business verdicts in the generated footer',()=>{
+ const {snapshot,enrichment}=sceneReportFixture('consultation',2);
+ const html=buildSceneReportHtml(snapshot,enrichment,{language:'zh'});
+ assert.doesNotMatch(html,/有Fail则Fail|否则Pass|>NA<|至少一项Fail/);
+ assert.match(html,/任一子项不通过，整体不通过，否则整体通过/);
+});
